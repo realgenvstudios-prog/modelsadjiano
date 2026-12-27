@@ -1,3 +1,4 @@
+import compression from 'compression'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -28,6 +29,7 @@ app.use((_req, res, next) => {
   })
   next()
 })
+app.use(compression())
 app.use(express.static(path.join(root, 'public'), { index: false, extensions: ['html'] }))
 app.use('/font', express.static(path.join(root, 'node_modules/@fontsource-variable/familjen-grotesk/files'), { maxAge: '1y', immutable: true }))
 app.use('/app', express.static(path.join(root, 'dist'), { index: false, maxAge: '1y', immutable: true, fallthrough: false }))

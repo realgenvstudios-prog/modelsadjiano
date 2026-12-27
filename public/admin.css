@@ -94,3 +94,5 @@ dialog p{color:var(--soft)}#question{color:var(--ink);font-size:18px}
 #link-list b{display:block;font-size:20px}#link-list li>div:first-child{flex:1 1 320px}#link-list li>div>a{overflow-wrap:anywhere}#link-list p{color:var(--soft)}#link-list strong{color:var(--ink)}
 #link-list .row a{min-height:44px;display:inline-flex;align-items:center}
 @media(max-width:700px){.links{padding:16px}.tabs{gap:0 14px}.tabs button{font-size:16px}}
+
+@media(max-width:700px){.shot-actions{font-size:15px;gap:2px}.shot-actions button{min-height:44px}.shot-actions .danger{margin-top:8px}.list .move{width:42px}#link-list li>div>a,.live a{display:inline-flex;align-items:center;min-height:44px}}

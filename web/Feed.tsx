@@ -9,6 +9,8 @@ type Slide = { kind: 'full' | 'close'; w: Worn } | { kind: 'group'; people: Worn
 type Post = { id: string; caption: string; slides: Slide[]; people: Worn['model'][]; product?: Product; groups: string[]; likes: number }
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
+/** On a phone a tile is small enough for the small picture. */
+const tiny = innerWidth < 700
 const FOLLOWERS = 24_810
 const number = (n: number) => n.toLocaleString('en')
 const idIn = (path: string) => /^\/feed\/([^/]+)/.exec(path)?.[1] ?? null
@@ -35,17 +37,17 @@ function posts({ photos, products }: FeedData): Post[] {
 }
 
 /** The original picture, shown full length, closer, in a line with others, or as the flat lay. */
-export function View({ s, big, alt }: { s: Slide; big?: boolean; alt: string }) {
+export function View({ s, big, alt, first }: { s: Slide; big?: boolean; alt: string; first?: boolean }) {
   const size = big ? 1800 : 700
-  if (s.kind === 'flat') return <Flat p={s.p} size={size} alt={alt} />
-  if (s.kind === 'photo') return s.photo.cutout ? <Person w={s.photo as unknown as Worn} size={size} alt={alt} />
-    : <img className={`photo-shot ${big ? 'whole' : ''}`} style={{ background: s.photo.edge || undefined }} src={picture(s.photo, 1800)} alt={alt} loading="lazy" />
+  if (s.kind === 'flat') return <Flat p={s.p} size={size} alt={alt} lazy={!big && !first} first={first} />
+  if (s.kind === 'photo') return s.photo.cutout ? <Person w={s.photo as unknown as Worn} size={size} alt={alt} lazy={!big && !first} first={first} />
+    : <img className={`photo-shot ${big ? 'whole' : ''}`} style={{ background: s.photo.edge || undefined }} src={picture(s.photo, big || !tiny ? 1800 : 700)} alt={alt} loading={big || first ? 'eager' : 'lazy'} fetchPriority={first ? 'high' : big ? 'auto' : 'low'} />
   if (s.kind === 'group') {
     const tall = Math.max(...s.people.map(w => w.model.height ?? 170))
-    return <span className="group" style={{ '--n': s.people.length } as object}>{s.people.map((w, i) => <img key={w.key} src={picture(w, size)} alt={i ? '' : alt} loading="lazy"
+    return <span className="group" style={{ '--n': s.people.length } as object}>{s.people.map((w, i) => <img key={w.key} src={picture(w, size)} alt={i ? '' : alt} loading={big || first ? 'eager' : 'lazy'} fetchPriority={first ? 'high' : big ? 'auto' : 'low'}
       style={{ '--cx': `${-w.cx * 100}%`, '--at': `${(i + .5) / s.people.length * 100}%`, '--tall': (w.model.height ?? 170) / tall } as object} />)}</span>
   }
-  return <span className={s.kind === 'close' ? 'closer' : ''}><Person w={s.w} size={s.kind === 'close' ? 1800 : size} alt={alt} lazy /></span>
+  return <span className={s.kind === 'close' ? 'closer' : ''}><Person w={s.w} size={s.kind === 'close' && !tiny ? 1800 : size} alt={alt} lazy={!big && !first} first={first} /></span>
 }
 const about = (p: Post) => p.product ? `${p.caption} on ${listed([...new Set(p.people.map(m => m.name))])}` : p.caption || 'Feed picture'
 
@@ -115,8 +117,8 @@ export function Feed({ data }: { data: FeedData }) {
           <button key={g} aria-pressed={g === group} onClick={() => setGroup(g)}>{g || 'All'}{g === group && <motion.i layoutId="mark" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}</button>)}</div></div>
         <ul className="tiles" ref={grid}>
           <AnimatePresence mode="popLayout" initial={false}>
-            {list.map(p => <motion.li key={p.id} layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: .15 } }} transition={{ duration: .4, ease: [.2, .75, .2, 1] }}>
-              <Tile p={p} liked={likes.includes(p.id)} onOpen={() => open(list, p.id)} /></motion.li>)}
+            {list.map((p, i) => <motion.li key={p.id} layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: .15 } }} transition={{ duration: .4, ease: [.2, .75, .2, 1] }}>
+              <Tile p={p} first={i < 9} liked={likes.includes(p.id)} onOpen={() => open(list, p.id)} /></motion.li>)}
           </AnimatePresence>
           {group !== 'Saved' && <li key="yours"><button className="tile yours" onClick={() => ask()}><b>Your product here</b><span>Send a photo</span></button></li>}
         </ul>
@@ -132,11 +134,11 @@ export function Feed({ data }: { data: FeedData }) {
 }
 
 /** A square in the grid. Resting the mouse on it shows the post's next picture. */
-function Tile({ p, liked, onOpen }: { p: Post; liked: boolean; onOpen: () => void }) {
+function Tile({ p, first, liked, onOpen }: { p: Post; first: boolean; liked: boolean; onOpen: () => void }) {
   const [over, setOver] = useState(false), next = p.slides[1]
   return <a className="tile frame" data-id={p.id} href={`/feed/${p.id}`} aria-label={about(p)} onPointerEnter={e => { if (e.pointerType === 'mouse') setOver(true) }} onPointerLeave={() => setOver(false)}
     onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onOpen() }}>
-    <View s={p.slides[0]!} alt="" />
+    <View s={p.slides[0]!} alt="" first={first} />
     <AnimatePresence>{over && next && <motion.span className="fill next" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .3 }}><View s={next} alt="" /></motion.span>}</AnimatePresence>
     {p.slides.length > 1 && <svg className="many" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h12v12M4 8h12v12H4z" /></svg>}
     <span className={`count ${over ? 'show' : ''}`}><Heart on={liked} />{number(p.likes + +liked)}</span>

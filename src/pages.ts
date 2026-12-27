@@ -20,7 +20,7 @@ const page = (p: Page) => `<!doctype html>
 <html lang="en"${p.kind ? ` class="${p.kind}"` : ''}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(p.title)}</title>
 <meta name="description" content="${esc(p.description)}">
 <link rel="canonical" href="${esc(p.url)}">
@@ -33,6 +33,7 @@ const page = (p: Page) => `<!doctype html>
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg">
+<link rel="preload" href="/font/familjen-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/base.css">
 ${p.head ?? ''}
 </head>
@@ -56,13 +57,14 @@ function shell({ models, products, posts, settings: s }: Site, assets: Assets, o
   }
   const plain = open ? [open] : models
   return page({
-    ...p, ...app(data, assets, models.length > 0),
+    ...p, ...app(data, assets, models.length > 0, (open ?? models[Math.floor((models.length - 1) / 2)])?.images[0]!.key),
     plain: `<style>body{overflow:auto!important}</style><h1>${esc(open?.name ?? s.siteName)}</h1><p>${esc(open?.note || s.tagline)}</p>
 ${plain.map(m => `<a href="/m/${m.slug}"><img src="${MEDIA}${m.images[0]!.key}-700.webp" height="500" alt="${esc(m.name)}, full length">${esc(m.name)}</a>`).join('\n')}`,
   })
 }
-const app = (data: object, assets: Assets, some: boolean) => ({
-  head: `<link rel="preconnect" href="${HOST}">
+/** `first` is the picture people see first, so the browser asks for it before the scripts have run. */
+const app = (data: object, assets: Assets, some: boolean, first?: string) => ({
+  head: `${first ? `<link rel="preload" as="image" href="${MEDIA}${first}-700.webp" fetchpriority="high">\n` : ''}<link rel="preconnect" href="${HOST}">
 ${assets.css.map(c => `<link rel="stylesheet" href="/app/${c}">`).join('\n')}
 <script type="module" src="/app/${assets.js}"></script>`,
   body: `<div id="root">${some ? '' : '<p style="padding:40vh 20px;text-align:center;font-size:28px">The first models are on their way.</p>'}</div>
@@ -138,5 +140,5 @@ export function welcome(link: Link, { models, products, settings: s }: Site, bas
 
 export const missing = (s: Settings) => page({
   title: `Not here | ${s.siteName}`, description: s.tagline, url: '/', image: '/og/home.jpg',
-  body: '<main style="padding:38vh 20px;text-align:center;font-size:28px">Nobody is standing here.<br><a href="/">See the models</a></main>',
+  body: '<main style="padding:38vh 20px;text-align:center;font-size:28px">Nobody is standing here.<br><a href="/" style="display:inline-block;padding:6px 0">See the models</a></main>',
 })

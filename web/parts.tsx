@@ -60,7 +60,7 @@ export function Looks({ p, at, onPick }: { p: Person; at: number; onPick: (i: nu
     return group.length > 0 && <section key={kind} className="looks" aria-label={title}>
       <h2>{title}{chosen?.shot.label && <span>{chosen.shot.label}</span>}</h2>
       <ul>{group.map(({ shot, i }, n) => <li key={shot.key}><button aria-pressed={i === at} title={shot.label} aria-label={shot.label || `${kind === 'pose' ? 'Pose' : 'Outfit'} ${n + 1}`} onClick={() => onPick(i)}>
-        <img src={picture(shot, 700)} alt="" className={shot.cutout ? '' : 'photo'} /></button></li>)}</ul>
+        <img src={picture(shot, 700)} alt="" loading="lazy" className={shot.cutout ? '' : 'photo'} /></button></li>)}</ul>
     </section>
   })}</>
 }

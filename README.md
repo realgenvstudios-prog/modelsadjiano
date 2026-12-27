@@ -21,6 +21,7 @@ Needs Node 22.18 or newer. Run `npm run build` after changing anything in `web/`
 - The site shows the uploaded images as they are. It only moves and scales them.
 - `web/App.tsx` and `web/parts.tsx` are the interface (React and Motion).
 - `web/Store.tsx` is the example store at `/store`. It appears once a product is in the store and someone on the site is wearing it.
+- `web/load.ts` decides which pictures load first: a small one at once, then the sharp one, and whatever is on screen before the rest.
 - `web/Feed.tsx` is the example social feed at `/feed`. Pictures added under Feed in the admin come first, then one post for each store product.
 - `web/Lookbook.tsx` is the example style book at `/lookbook`, with every store product as a numbered style.
 - `web/Welcome.tsx` is the page a private link opens (`/for/<code>`). Links are made under Links in the admin, which shows when they were opened.

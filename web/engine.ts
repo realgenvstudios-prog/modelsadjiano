@@ -45,18 +45,25 @@ export class Engine {
 
   get n() { return this.list.length }
   get loops() { return this.n >= 5 }
-  get phone() { return this.vw < 700 }
+  /** A phone on its side, or a very short window. */
+  get low() { return this.vh <= 500 }
+  get phone() { return this.vw < 700 && !this.low }
   index(p = this.to) { return this.n ? ((Math.round(p) % this.n) + this.n) % this.n : 0 }
 
   /** The shape of the room. Feet positions and heights are in pixels. */
   room() {
-    const { vw, vh, phone } = this
-    const H = phone ? Math.min(vh * .54, vw * 1.3) : vh * .62
-    const feet = phone ? vh * .755 : vh * .815
-    const openH = phone ? Math.min(vh * .46, vw * 1.35) : vh * .76
-    const openFeet = phone ? vh * .57 : vh * .91
+    const { vw, vh, phone, low } = this, short = vh <= 700
+    // Below the feet there is room for the name, the arrows and the buttons that choose who stands here.
+    const feet = phone ? (vh - 56) * .755 : low ? vh - 82 : Math.min(vh * .815, vh - 134)
+    const H = phone ? Math.min(vh * .54, vw * 1.3, feet - (short ? 104 : 130)) : low ? feet - 64 : vh * .62
+    /** On a phone, how much the poses, outfits and buttons take at the bottom. */
+    const panel = short ? 206 : 252, name = Math.min(vh * .15, vw * .196) * (short ? .62 : .8)
+    const openFeet = phone ? vh - panel - name - 40 : low ? vh - 82 : vh * .91
+    const openH = phone ? Math.min(vh * .46, vw * 1.35, openFeet - 60) : low ? openFeet - 58 : vh * .76
+    // Beside the poses and outfits, whoever is open stands clear of them.
+    const openX = phone ? vw / 2 : low ? vw * .22 : Math.min(vw / 2, vw - 308 - openH * .2)
     const gap = this.loops ? Math.max(H * .46, (vw + H * .5) / this.n) : H * .52
-    return { H, feet, openH, openFeet, gap, horizon: feet - vh * .045 }
+    return { H, feet, openH, openFeet, openX, panel, gap, horizon: feet - vh * .045 }
   }
 
   setList(list: Person[], keep?: string) {
@@ -130,14 +137,14 @@ export class Engine {
     const { vw, vh, phone } = this, r = this.room(), size = (f.person.height ?? 178) / 185
     const depth = 1 / (1 + .13 * Math.min(Math.abs(d), 4))
     // Nearer people shift a little more than those behind, which gives the room its depth.
-    const x = vw / 2 + d * mix(r.gap, vw * .95, this.open) - this.side * 26 * (depth - .55) * (1 - this.open * .6)
+    const x = mix(vw / 2, r.openX, this.open) + d * mix(r.gap, vw * .95, this.open) - this.side * 26 * (depth - .55) * (1 - this.open * .6)
     const y = mix(r.horizon + (r.feet - r.horizon) * depth ** 3, r.openFeet, this.open)
     const h = mix(r.H * depth, r.openH, this.open)
     // In the crowd everyone gets their own spot, and leaves for it one after another.
     const cols = Math.min(this.n, phone ? 2 : clamp(Math.floor(vw / 190), 3, 8)), rows = Math.ceil(this.n / cols)
-    const pad = phone ? 8 : 24, cell = (vw - pad * 2) / cols, top = phone ? 150 : 128
+    const pad = phone ? 8 : 24, cell = (vw - pad * 2) / cols, top = phone ? 120 : 128
     const ch = Math.min(cell * 1.75, vh * (rows > 1 ? .5 : .62)), row = ch + (phone ? 62 : 76)
-    this.crowdHeight = top + rows * row + 24
+    this.crowdHeight = top + rows * row + 84
     const lead = Math.max(0, (vh - this.crowdHeight) / 2)
     const c = this.calm ? this.crowd : smooth(this.crowd * 1.5 - i / Math.max(1, this.n - 1) * .5)
     const last = Math.floor(i / cols) === rows - 1 ? cols - (this.n - (rows - 1) * cols) : 0

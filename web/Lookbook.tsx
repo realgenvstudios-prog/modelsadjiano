@@ -11,7 +11,7 @@ type Style = { n: number; p: Product; people: Worn[] }
 type Spread = { kind: 'one' | 'four'; styles: Style[]; chapter: string }
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
-const small = matchMedia('(max-width:899px)')
+const small = matchMedia('(max-width:899px), (max-height:500px)')
 const slugIn = (path: string) => /^\/lookbook\/([^/]+)/.exec(path)?.[1] ?? null
 
 /** Numbers every style and lays them out chapter by chapter, large and small spreads taking turns. */

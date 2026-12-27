@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Enquiry, usePicks } from './Enquiry'
+import { load, useSharp } from './load'
 import { Arrow } from './parts'
 import { picture, type Product, type StoreData, type Worn } from './types'
 
@@ -96,20 +97,24 @@ export function Store({ data }: { data: StoreData }) {
 }
 
 /** A flat lay. A photo's own background colour fills the card around it. */
-export const Flat = ({ p, size, alt, lazy }: { p: Product; size: 700 | 1800; alt: string; lazy?: boolean }) =>
-  <span className={`flat ${p.flat.cutout ? '' : 'photo'}`} style={{ background: p.flat.edge || undefined }}><img src={picture(p.flat, size)} alt={alt} loading={lazy ? 'lazy' : 'eager'} /></span>
+export const Flat = ({ p, size, alt, lazy, first }: { p: Product; size: 700 | 1800; alt: string; lazy?: boolean; first?: boolean }) => {
+  const src = useSharp(p.flat, size, lazy)
+  return <span className={`flat ${p.flat.cutout ? '' : 'photo'}`} style={{ background: p.flat.edge || undefined }}><img src={src} alt={alt} loading={lazy ? 'lazy' : 'eager'} fetchPriority={first ? 'high' : lazy ? 'low' : 'auto'} /></span>
+}
 function Card({ p, on, i, onOpen }: { p: Product; on: Worn; i: number; onOpen: () => void }) {
   return <li style={{ '--i': i % 8 } as object}><a href={`/store/${p.slug}`} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onOpen() }}>
     <span className="frame">
-      <Flat p={p} size={700} alt={`${p.name}, flat lay`} lazy={i >= 8} />
+      <Flat p={p} size={700} alt={`${p.name}, flat lay`} lazy={i >= 8} first={i < 4} />
       <span className="worn"><Person w={on} size={700} lazy={i >= 8} alt={`${p.name} on ${on.model.name}`} /></span>
     </span>
     <span className="line"><b>{p.name}</b>{p.price && <span>{p.price}</span>}</span>
   </a></li>
 }
 /** A full figure with the head centred, so people don't shift from one picture to the next. */
-export const Person = ({ w, size, alt, lazy }: { w: Worn; size: 700 | 1800; alt: string; lazy?: boolean }) =>
-  <img className={`person ${w.cutout ? '' : 'photo'}`} src={picture(w, size)} alt={alt} loading={lazy ? 'lazy' : 'eager'} style={{ '--cx': `${-w.cx * 100}%` } as object} />
+export const Person = ({ w, size, alt, lazy, first }: { w: Worn; size: 700 | 1800; alt: string; lazy?: boolean; first?: boolean }) => {
+  const src = useSharp(w, size, lazy)
+  return <img className={`person ${w.cutout ? '' : 'photo'}`} src={src} alt={alt} loading={lazy ? 'lazy' : 'eager'} fetchPriority={first ? 'high' : lazy ? 'low' : 'auto'} style={{ '--cx': `${-w.cx * 100}%` } as object} />
+}
 
 type DetailProps = { p: Product; others: Product[]; group: string; onBack: () => void; onOpen: (slug: string) => void; onAdd: (l: Line) => void }
 function Detail({ p, others, group, onBack, onOpen, onAdd }: DetailProps) {
@@ -122,7 +127,7 @@ function Detail({ p, others, group, onBack, onOpen, onAdd }: DetailProps) {
   const [size, setSize] = useState(p.sizes[Math.floor((p.sizes.length - 1) / 2)] ?? '')
   const own = p.worn.filter(w => w.model.slug === who), model = own[0]!.model
   const pick = (w: Worn) => { setWho(w.model.slug); setShown(w) }
-  useEffect(() => { for (const w of p.worn) new Image().src = picture(w, 1800) }, [p])
+  useEffect(() => { if (innerWidth >= 900) for (const w of p.worn) void load(picture(w, 1800), 30) }, [p])
   return <motion.article className="detail" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: .35 } }}>
     <button className="back" onClick={onBack}><Arrow back />All products</button>
     <div className="shots">

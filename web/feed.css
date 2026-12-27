@@ -9,7 +9,7 @@
 .acts{grid-column:2;display:flex;flex-wrap:wrap;gap:8px}
 .acts button,.post-acts>*{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border:1.5px solid #111;border-radius:99px;font-weight:600;text-decoration:none;transition:background .2s,color .2s}
 .acts .on,.post-acts .on{background:#111;color:#fff}
-.profile .tools{margin:clamp(14px,2vw,28px) 0 0}.profile .tools .filters button{min-height:44px;position:relative}
+.profile .tools{margin:clamp(14px,2vw,28px) 0 0}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:8px var(--g) 0}
 .tile{display:block;width:100%;aspect-ratio:3/4;border-radius:2px;isolation:isolate}
 .tile .next{background:var(--card)}
@@ -59,7 +59,7 @@
   .caption{font-size:16px}
   .post-acts>*{flex:1;min-height:46px;padding:0 10px;white-space:nowrap}
 }
-@media(max-width:560px){
-  .shop .who-brand{gap:10px 16px}.stats,.bio,.acts{grid-column:1/-1}.acts button{flex:1;padding:0 10px}.stats{gap:4px 20px}
+@media(max-width:560px){.profile .tools .filters button{padding:0 9px}
+  .shop .who-brand{gap:10px 16px}.stats,.bio,.acts{grid-column:1/-1}.acts button{flex:1 1 auto;padding:0 8px;white-space:nowrap}.stats{gap:4px 20px}
   .tiles{gap:2px;padding:8px 0 0}.tile{border-radius:0}.many{top:6px;right:6px;width:15px;height:15px}
 }

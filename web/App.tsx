@@ -2,9 +2,12 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Engine } from './engine'
 import { Enquiry, usePicks } from './Enquiry'
+import { drop, load, ready } from './load'
 import { Arrow, Brief, Facts, Looks, Name, rise, useSettled } from './parts'
-import { picture, type Data, type Person } from './types'
+import { picture, type Data, type Person, type Shot } from './types'
 
+/** A phone, either way up. */
+const isSmall = () => innerWidth < 700 || innerHeight <= 500
 const slugIn = (path: string) => /^\/m\/([^/]+)/.exec(path)?.[1] ?? null
 
 export function App({ data }: { data: Data }) {
@@ -42,7 +45,7 @@ export function App({ data }: { data: Data }) {
   engine.onActive = i => { const p = engine.list[i]; if (p && p !== active) { setActive(p); setLook(0) } }
 
   useEffect(() => {
-    const measure = () => { engine.vw = stage.current!.clientWidth; engine.vh = stage.current!.clientHeight; stage.current!.style.setProperty('--open-h', `${engine.room().openH}px`) }
+    const measure = () => { engine.vw = stage.current!.clientWidth; engine.vh = stage.current!.clientHeight; const r = engine.room(); stage.current!.style.setProperty('--open-h', `${r.openH}px`); stage.current!.parentElement!.style.setProperty('--panel', `${r.panel}px`) }
     measure()
     const watch = new ResizeObserver(measure)
     watch.observe(stage.current!)
@@ -79,8 +82,13 @@ export function App({ data }: { data: Data }) {
     addEventListener('popstate', back)
     return () => removeEventListener('popstate', back)
   }, [engine, models, show])
-  // Fetch the other outfits of whoever is open ahead of the click.
-  useEffect(() => { if (open) for (const i of active.images) new Image().src = picture(i, 1800) }, [open, active])
+  // Fetch the other outfits of whoever is open ahead of the click. Phones wait for the click, to save data.
+  useEffect(() => {
+    if (!open || isSmall()) return
+    const all = active.images.map(i => picture(i, 1800))
+    for (const src of all) void load(src, 30)
+    return () => all.forEach(src => drop(src, 30))
+  }, [open, active])
   useEffect(() => {
     if (open && slugIn(location.pathname) !== active.slug) history.replaceState(null, '', `/m/${active.slug}`)
     document.title = open ? `${active.name} | ${site.name}` : site.name
@@ -136,6 +144,13 @@ export function App({ data }: { data: Data }) {
     }
   }, [engine, travel])
 
+  /** How far someone is from the middle of the line, or null if their picture isn't needed yet. */
+  const rankOf = (p: Person) => {
+    const i = list.indexOf(p), n = list.length
+    if (i < 0) return null
+    const d = Math.abs(i - list.indexOf(active)), far = engine.loops ? Math.min(d, n - d) : d
+    return open && far > 1 ? null : far
+  }
   const mode = open ? 'open' : crowd ? 'crowd' : 'line'
 
   return <MotionConfig reducedMotion="user">
@@ -148,7 +163,7 @@ export function App({ data }: { data: Data }) {
         <div className="floor" />
         <div className="people">
           {models.map(p => <Figure key={p.slug} p={p} engine={engine} hidden={!list.includes(p) || (open && p !== active)}
-            shot={p === active ? look : 0}
+            shot={p === active ? look : 0} rank={rankOf(p)} sharp={crowd || !isSmall() || rankOf(p)! < 2}
             onHover={on => { if (on ? engine.hover !== p.slug && !engine.drag?.moved : engine.hover === p.slug) point(on ? p.slug : null) }}
             onFocus={() => { if (!open && !crowd) engine.goTo(engine.list.indexOf(p)) }}
             onClick={() => { if (!dragged.current && !open) show(p.slug) }} />)}
@@ -162,16 +177,13 @@ export function App({ data }: { data: Data }) {
             ? <motion.div key="open" className="bar" {...rise}><button onClick={() => show(null)}><Arrow back />Everyone</button></motion.div>
             : <motion.div key="line" className="bar" {...rise}>
               <div className="brand"><b>{site.name}</b><p>{site.tagline}</p></div>
-              <nav aria-label="Browse">
-                {groups.length > 1 && <div className="filters" role="group" aria-label="Show">{['', ...groups].map(g =>
-                  <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>{g || 'All'}{g === group && <motion.i layoutId="mark" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}</button>)}</div>}
-                {models.length > 1 && <button onClick={() => { travel(); setCrowd(!crowd) }}>{crowd ? 'Line them up' : 'See everyone'}</button>}
+              <nav aria-label="Pages">
                 {site.store && <a href="/store">Store</a>}
                 {site.feed && <a href="/feed">Feed</a>}
                 {site.store && <a href="/lookbook">Lookbook</a>}
                 {site.contact && <a href={site.contact}>Contact</a>}
-                <button className="send" onClick={() => setAsking(true)}>Send your product</button>
               </nav>
+              <button className="send" onClick={() => setAsking(true)}>Send your product</button>
             </motion.div>}
         </AnimatePresence>
       </header>
@@ -182,6 +194,11 @@ export function App({ data }: { data: Data }) {
       <AnimatePresence initial={false}>{!crowd && !open && <motion.div key="brief" {...rise}><Brief p={named} /></motion.div>}</AnimatePresence>
 
       <AnimatePresence initial={false}>
+        {!open && models.length > 1 && <motion.div key="choose" className="choose" {...rise}>
+          {groups.length > 1 && <div className="filters" role="group" aria-label="Show">{['', ...groups].map(g =>
+            <button key={g} aria-pressed={g === group} onClick={() => filter(g)}>{g || 'All'}{g === group && <motion.i layoutId="mark" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}</button>)}</div>}
+          <button onClick={() => { travel(); setCrowd(!crowd) }}>{crowd ? 'Line them up' : 'See everyone'}</button>
+        </motion.div>}
         {open && <motion.aside key="panel" className="panel" {...rise}>
           <AnimatePresence mode="wait" initial={false}><motion.div key={named.slug} className="about" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0, transition: { duration: .35 } }} exit={{ opacity: 0, transition: { duration: .14 } }}>
           <Facts p={named} />
@@ -200,32 +217,37 @@ export function App({ data }: { data: Data }) {
   </MotionConfig>
 }
 
-type FigureProps = { p: Person; engine: Engine; hidden: boolean; shot: number; onHover: (on: boolean) => void; onFocus: () => void; onClick: () => void }
-function Figure({ p, engine, hidden, shot, onHover, onFocus, onClick }: FigureProps) {
+type FigureProps = { p: Person; engine: Engine; hidden: boolean; shot: number; rank: number | null; sharp: boolean; onHover: (on: boolean) => void; onFocus: () => void; onClick: () => void }
+function Figure({ p, engine, hidden, shot, rank, sharp, onHover, onFocus, onClick }: FigureProps) {
   const root = useRef<HTMLAnchorElement>(null), tag = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     engine.figures.set(p.slug, { person: p, root: root.current!, tag: tag.current!, shift: { x: 0, y: 0, vx: 0, vy: 0 }, x: 0, y: 0, near: 0, shown: 0 })
     return () => { engine.figures.delete(p.slug) }
   }, [engine, p])
-  // An outfit only appears once its picture is ready, so nobody ever blinks out.
+  // An outfit only appears once its picture is ready, so nobody ever blinks out. The small picture comes first, then the sharp one.
   const wanted = p.images[shot] ?? p.images[0]!
-  const [image, setImage] = useState(wanted)
+  const [on, setOn] = useState<{ shot: Shot; big: boolean } | null>(null), image = on?.shot ?? wanted
   useEffect(() => {
+    if (rank === null) return
     let live = true
-    const pic = new Image()
-    pic.src = picture(wanted, 1800)
-    pic.decode().catch(() => {}).then(() => { if (live) setImage(wanted) })
-    return () => { live = false }
-  }, [wanted])
+    const small = picture(wanted, 700), big = picture(wanted, 1800)
+    const show = (isBig: boolean) => { if (live) setOn(old => old?.shot === wanted && (old.big || !isBig) ? old : { shot: wanted, big: isBig }) }
+    if (ready(big)) { show(true); return () => { live = false } }
+    void load(small, rank ? rank + 1 : 0).then(() => {
+      show(false)
+      if (live && sharp) void load(big, rank ? rank + 10 : 1).then(ok => { if (ok) show(true) })
+    })
+    return () => { live = false; drop(big) }
+  }, [wanted, rank, sharp])
   return <a ref={root} href={`/m/${p.slug}`} className={`figure ${image.cutout ? '' : 'photo'}`} aria-label={p.name} draggable={false}
     tabIndex={hidden ? -1 : 0} aria-hidden={hidden}
     onPointerMove={e => { if (e.pointerType === 'mouse') onHover(true) }} onPointerLeave={() => onHover(false)}
     onFocus={e => { if (e.currentTarget.matches(':focus-visible')) onFocus() }}
     onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onClick() }}>
-    <span className="shadow" />
+    {on && <motion.span className="shadow" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .3 }} />}
     <AnimatePresence initial={false}>
-      <motion.img key={image.key} src={picture(image, 1800)} alt="" draggable={false} decoding="async" style={{ '--cx': `${-image.cx * 100}%` } as object}
-        initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: .3 } }} exit={{ opacity: 0, transition: { duration: .3, delay: .15 } }} />
+      {on && <motion.img key={image.key} src={picture(image, on.big ? 1800 : 700)} alt="" draggable={false} decoding="async" style={{ '--cx': `${-image.cx * 100}%` } as object}
+        initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: .3 } }} exit={{ opacity: 0, transition: { duration: .3, delay: .15 } }} />}
     </AnimatePresence>
     <span ref={tag} className="tag">{p.name}</span>
   </a>

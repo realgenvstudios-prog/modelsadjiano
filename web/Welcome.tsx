@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Enquiry, usePicks } from './Enquiry'
 import { View } from './Feed'
 import { Num } from './Lookbook'
-import { Arrow } from './parts'
+import { Arrow, Rights } from './parts'
 import { Flat, Person } from './Store'
 import type { WelcomeData } from './types'
 
@@ -34,6 +34,7 @@ export function Welcome({ data }: { data: WelcomeData }) {
         <a href={d.to}><span className="frame" aria-hidden="true">{d.art}</span><span className="label"><b>{d.title}<Arrow /></b><span>{d.text}</span></span></a></motion.li>)}</ul>
       <div className="acts"><button className="on" onClick={() => setAsking(true)}>Send your product</button><a href="/">Meet the models</a></div>
       <p className="soft fine">The clothes and numbers are examples. We can see when this link is opened.</p>
+      <Rights name={site.name} />
     </main>
     <Enquiry open={asking} onClose={() => setAsking(false)} cast={data.cast} picks={picks} onPicks={setPicks} contact={site.contact} brand={name} onBrand={setName} />
   </MotionConfig>

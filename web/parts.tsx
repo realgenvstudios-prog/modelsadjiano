@@ -23,6 +23,9 @@ export function Name({ name, id }: { name: string; id: string }) {
   </h1>
 }
 
+/** Who the pictures belong to, and the rules for using them. */
+export const Rights = ({ name }: { name: string }) => <p className="rights">© {new Date().getFullYear()} {name}. No copying, commercial use or AI training without our permission. <a href="/terms">Terms of use</a></p>
+
 /** Follows a value, but lets each change finish before the next, so quick moves never pile up. */
 export function useSettled<T>(value: T, gap = 300) {
   const [shown, setShown] = useState(value)

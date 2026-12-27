@@ -1,7 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Enquiry, recall, remember, usePicks } from './Enquiry'
-import { Arrow } from './parts'
+import { Arrow, Rights } from './parts'
 import { Flat, Person, Sign, useBrand } from './Store'
 import { picture, type FeedData, type Photo, type Product, type Worn } from './types'
 
@@ -124,7 +124,7 @@ export function Feed({ data }: { data: FeedData }) {
         </ul>
         {group === 'Saved' && !list.length && <p className="empty">Nothing saved yet. Open a post and press the bookmark to keep it here.</p>}
       </main>
-      <footer className="shop-foot"><p>This is an example. The models are digital, and the numbers aren’t real.</p></footer>
+      <footer className="shop-foot"><p>This is an example. The models are digital, and the numbers aren’t real.</p><Rights name={data.site.name} /></footer>
     </div>
     <AnimatePresence>{reel && <Reel key="reel" list={reel.list} start={reel.start} name={brand || 'Your brand'} handle={handle} likes={likes} saves={saves} following={following}
       onLike={like} onSave={save} onFollow={() => setFollowing(!following)} onClose={close} onAsk={ask} busy={asking} />}</AnimatePresence>

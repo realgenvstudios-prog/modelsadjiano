@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import * as store from './store.ts'
 import { BadImage, prepare, preview } from './images.ts'
-import { detail, feed, home, lookbook, missing, shop, welcome } from './pages.ts'
+import { detail, feed, home, lookbook, missing, shop, terms, welcome } from './pages.ts'
 import * as cloud from './cloud.ts'
 
 const PASSWORD = process.env.ADMIN_PASSWORD || ''
@@ -29,7 +29,8 @@ app.use((_req, res, next) => {
   })
   next()
 })
-app.use(compression())
+// Vercel compresses everything itself.
+if (!process.env.VERCEL) app.use(compression())
 app.use(express.static(path.join(root, 'public'), { index: false, extensions: ['html'] }))
 app.use('/font', express.static(path.join(root, 'node_modules/@fontsource-variable/familjen-grotesk/files'), { maxAge: '1y', immutable: true }))
 app.use('/app', express.static(path.join(root, 'dist'), { index: false, maxAge: '1y', immutable: true, fallthrough: false }))
@@ -61,6 +62,7 @@ app.get(['/lookbook', '/lookbook/:slug'], async (req, res) => {
   if (!site.products.length || (req.params.slug && !p)) { res.status(404).send(missing(site.settings)); return }
   res.send(lookbook(p ?? null, site, base(req), assets))
 })
+app.get('/terms', async (req, res) => { res.send(terms(await store.getSettings(), base(req))) })
 app.get('/for/:code', async (req, res) => {
   const [site, link] = await Promise.all([shown(), store.getLink(req.params.code)])
   if (!link) { res.status(404).send(missing(site.settings)); return }
@@ -76,7 +78,7 @@ app.get('/og/:slug.jpg', async (req, res) => {
     if (previews.size > 100) previews.clear()
     previews.set(id, await preview(images, key => cloud.fetchImage(key, 1800)))
   }
-  res.type('jpg').set('Cache-Control', 'public, max-age=3600').send(previews.get(id))
+  res.type('jpg').set('Cache-Control', 'public, max-age=3600, s-maxage=86400').send(previews.get(id))
 })
 
 const text = (v: unknown, max: number) => String(v ?? '').replace(/\0/g, '').trim().slice(0, max)
@@ -96,7 +98,7 @@ enquiries.use(express.json({ limit: '20kb' }), async (req, res, next) => {
 enquiries.post('/files', async (req, res) => {
   const count = Number(req.body?.count)
   if (!Number.isInteger(count) || count < 1 || count > MAX_FILES) throw new BadImage(`You can send up to ${MAX_FILES} pictures.`)
-  void cloud.sweep()
+  await cloud.sweep()
   const keys = Array.from({ length: count }, () => randomBytes(9).toString('hex'))
   await store.expect(keys)
   res.json({ tickets: keys.map(cloud.ticket) })
@@ -345,4 +347,5 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: 'Something went wrong on the server.' })
 })
 
-app.listen(PORT, () => console.log(`Site   http://localhost:${PORT}\nAdmin  http://localhost:${PORT}/admin${PASSWORD ? '' : '  (locked: set ADMIN_PASSWORD)'}`))
+export default app
+if (!process.env.VERCEL) app.listen(PORT, () => console.log(`Site   http://localhost:${PORT}\nAdmin  http://localhost:${PORT}/admin${PASSWORD ? '' : '  (locked: set ADMIN_PASSWORD)'}`))

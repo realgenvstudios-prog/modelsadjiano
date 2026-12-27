@@ -126,7 +126,7 @@ export function Enquiry({ open, onClose, cast, picks, onPicks, contact, brand: k
         <label className="trap" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
         <p className="problem" role="alert">{problem}</p>
         <button className="add" disabled={!!busy}>{busy || 'Send'}</button>
-        <p className="small">Only we see your photos and details, and we use them to reply to you.</p>
+        <p className="small">Only we see your photos and details, and we use them to reply to you. By sending, you confirm that you may use these photos, and you agree to our <a href="/terms" target="_blank">terms</a>.</p>
       </form>}
     </div>
   </dialog>

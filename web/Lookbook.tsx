@@ -2,7 +2,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Enquiry, usePicks } from './Enquiry'
 import { listed, useMarks, View } from './Feed'
-import { Arrow } from './parts'
+import { Arrow, Rights } from './parts'
 import { Flat, Person, Sign, useBrand } from './Store'
 import { picture, type BookData, type Product, type Worn } from './types'
 
@@ -118,7 +118,7 @@ export function Lookbook({ data }: { data: BookData }) {
           : <><div className="leaf" /><div className="leaf" /></>}
       </section>)}
       <section className="reel-end" inert={now !== last} aria-label="End"><h2>Make this your style book</h2><p>Send your designs. We put them on the models, number them, and your customers pick.</p>
-        <button className="add" onClick={ask}>Send your product</button><button className="plain" onClick={() => to(0, false)}>Back to the cover</button></section>
+        <button className="add" onClick={ask}>Send your product</button><button className="plain" onClick={() => to(0, false)}>Back to the cover</button><Rights name={data.site.name} /></section>
     </div>
     <footer className="book-foot">
       <nav aria-label="Chapters">{chapters.map(c => <button key={c} aria-current={c === chapter} onClick={() => to(pageOf(spreads.findIndex(s => s.chapter === c) + 1), false)}>{c}{c === chapter && <motion.i layoutId="mark" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}</button>)}

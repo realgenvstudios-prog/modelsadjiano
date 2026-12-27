@@ -94,3 +94,4 @@
 .cast [aria-pressed=true]{font-weight:600}.cast [aria-pressed=true] .face{outline-color:#111}
 .problem{color:#b3261e;font-weight:600}.problem:empty{display:none}
 .small{font-size:14px;color:var(--soft)}
+.rights{font-size:14px;color:var(--soft);max-width:60ch}.shop-foot .rights,.fine+.rights{margin-top:8px}.shop .reel-end .rights{font-size:14px}

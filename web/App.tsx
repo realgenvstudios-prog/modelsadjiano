@@ -174,7 +174,7 @@ export function App({ data }: { data: Data }) {
       <header>
         <AnimatePresence mode="wait" initial={false}>
           {open
-            ? <motion.div key="open" className="bar" {...rise}><button onClick={() => show(null)}><Arrow back />Everyone</button></motion.div>
+            ? <motion.div key="open" className="bar" {...rise}><button onClick={() => show(null)}><Arrow back />Everyone</button><a className="soft" href="/terms">Terms</a></motion.div>
             : <motion.div key="line" className="bar" {...rise}>
               <div className="brand"><b>{site.name}</b><p>{site.tagline}</p></div>
               <nav aria-label="Pages">
@@ -182,6 +182,7 @@ export function App({ data }: { data: Data }) {
                 {site.feed && <a href="/feed">Feed</a>}
                 {site.store && <a href="/lookbook">Lookbook</a>}
                 {site.contact && <a href={site.contact}>Contact</a>}
+                <a href="/terms">Terms</a>
               </nav>
               <button className="send" onClick={() => setAsking(true)}>Send your product</button>
             </motion.div>}

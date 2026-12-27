@@ -142,3 +142,25 @@ export const missing = (s: Settings) => page({
   title: `Not here | ${s.siteName}`, description: s.tagline, url: '/', image: '/og/home.jpg',
   body: '<main style="padding:38vh 20px;text-align:center;font-size:28px">Nobody is standing here.<br><a href="/" style="display:inline-block;padding:6px 0">See the models</a></main>',
 })
+
+/** What people may and may not do with the pictures. */
+export function terms(s: Settings, base: string) {
+  const name = esc(s.siteName), contact = contactLink(s), ask = contact ? `<a href="${esc(contact)}">Message us</a>` : 'Use “Send your product” on the <a href="/">front page</a>'
+  const part = (title: string, ...text: string[]) => `<h2>${title}</h2>${text.map(t => t.startsWith('<ul>') ? t : `<p>${t}</p>`).join('')}`
+  return page({
+    title: `Terms of use | ${s.siteName}`, description: `How the pictures and digital models of ${s.siteName} may be used.`, url: `${base}/terms`, image: `${base}/og/home.jpg`,
+    body: `<style>body{background:#fff}main{max-width:680px;margin:auto;padding:20px 20px 80px;font-size:18px}h1{font-size:clamp(38px,9vw,64px);line-height:1.05;letter-spacing:-.04em;font-weight:500;margin:24px 0 12px}h2{font-size:21px;line-height:1.3;margin:34px 0 6px}main p+p{margin-top:10px}main ul{list-style:disc;padding-left:1.2em;margin-top:10px;display:grid;gap:6px}.back{display:inline-flex;align-items:center;min-height:44px}.soft{color:var(--soft)}</style>
+<main><a class="back" href="/">Back to the models</a><h1>Terms of use</h1><p class="soft">Last updated 27 December 2026</p>
+${part('Who these terms cover', `This site is run by ${name}. “We” and “us” mean ${name}. By using the site, you agree to these terms. If you don’t agree, please don’t use it.`)}
+${part('The models and pictures', 'The people shown here are digital models that we made. They are not real people. As far as the law allows, we own the models, their names and looks as shown here, the pictures of them, and the design of this site.', 'You may look at the site and share links to it. A brand name or logo that appears on clothing belongs to its owner, and showing it doesn’t mean that owner works with us or approves of us.')}
+${part('What you need our written permission for', 'Unless we have agreed to it in writing, you may not:', '<ul><li>use the pictures or models to sell, advertise or promote anything, or for any other business purpose</li><li>copy, download in bulk, republish, resell or share the pictures as files</li><li>edit the pictures, put other clothes on the models, or make new pictures or videos of them</li><li>remove or hide any name or notice on them</li><li>say or suggest that you made them, own them or represent them</li></ul>')}
+${part('No AI training', 'You may not use any picture, model, text or other part of this site to train, test, fine-tune or improve an AI system, to build a dataset, or as a reference to recreate our models or ones that look like them. You may not use bots or other tools to collect them for these purposes.', 'We reserve all rights over text and data mining.')}
+${part('Working with us', 'When we make pictures for your business, we agree in writing on what you get, where you may use it, for how long, and the price. Using the site or sending us a message doesn’t give you any rights to the models.')}
+${part('What you send us', 'Only send photos, designs and logos that are yours or that you have permission to use. They stay yours. You let us use them to reply to you and to prepare the pictures you ask for. We won’t show them publicly without your permission.')}
+${part('Examples', 'The store, feed and lookbook are examples. Nothing in them is for sale, and the prices, followers and likes are not real.')}
+${part('If these terms are broken', 'We may ask for the pictures to be taken down, report the use to the website or platform it is on, charge for the use, and take legal action.')}
+${part('The rest', 'We keep the site working as well as we can, but we can’t promise it will always be available or free of mistakes. We may change these terms, and the date at the top shows when we last did. The laws of Ghana apply to them.')}
+${part('Asking for permission', `${ask} and tell us which model you want to use, and where.`)}
+<p class="soft" style="margin-top:40px">© ${new Date().getFullYear()} ${name}. All rights reserved.</p></main>`,
+  })
+}

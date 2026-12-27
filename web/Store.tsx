@@ -2,7 +2,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Enquiry, usePicks } from './Enquiry'
 import { load, useSharp } from './load'
-import { Arrow } from './parts'
+import { Arrow, Rights } from './parts'
 import { picture, type Product, type StoreData, type Worn } from './types'
 
 type View = 'flat' | 'worn'
@@ -85,7 +85,7 @@ export function Store({ data }: { data: StoreData }) {
         <ul className={`wall ${view}`}>{list.map(({ p, on }, i) => <Card key={p.slug} p={p} on={on} i={i} onOpen={() => go(p.slug)} />)}</ul>
       </>}
     </main>
-    <footer className="shop-foot"><p>This is an example. The clothes aren’t for sale, and the models are digital.</p></footer>
+    <footer className="shop-foot"><p>This is an example. The clothes aren’t for sale, and the models are digital.</p><Rights name={site.name} /></footer>
     <Bag refTo={drawer} lines={bag} products={products} onRemove={i => setBag(bag.filter((_, n) => n !== i))} onAsk={models => {
       drawer.current!.close()
       setPicks([...new Set([...picks, ...models])])

@@ -41,4 +41,10 @@ Transparent PNG or WebP, one full-length figure, 1,800 px or taller. The site cr
 
 ## Hosting
 
-Build with `npm run build`, start with `npm start`. Set `ADMIN_PASSWORD`, `DATABASE_URL`, `CLOUDINARY_URL`, `PUBLIC_URL` (for link previews) and `NODE_ENV=production` (secure cookies, and real visitor addresses from one proxy in front). Keep the server near the database, which is in Ireland (eu-west-1).
+The site is ready for Vercel. `vercel.json` holds its settings: it runs in Dublin, next to the database, and opens the site once a day so Supabase doesn't pause it.
+
+1. Sign in to Vercel with the GitHub account that owns this repository, then choose Add New, Project, and import it.
+2. Under Environment Variables, add `ADMIN_PASSWORD`, `DATABASE_URL` and `CLOUDINARY_URL` with the values from `.env`. Leave `PORT` out. Set `PUBLIC_URL` once the site has its own web address.
+3. Press Deploy. The first deployment is public straight away, and each later push to `main` updates the site.
+
+The computer and Vercel share one database, so a change made in either admin shows on both.

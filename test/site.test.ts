@@ -198,3 +198,13 @@ test('Cloudinary requests are signed the way its guide shows', () => {
   assert.deepEqual(parseAccount('cloudinary://<123>:<abc>@my-cloud'), { key: '123', secret: 'abc', name: 'my-cloud' })
   assert.equal(parseAccount('cloudinary://<your_api_key>:<your_api_secret>@x'), null)
 })
+test('Vercel sends the same protection headers as the server', async () => {
+  const read = (f: string) => readFile(new URL(`../${f}`, import.meta.url), 'utf8')
+  const rule = /'Content-Security-Policy': `([^`]+)`/.exec(await read('src/server.ts'))![1]!.replace('${cloud.HOST}', cloud.HOST).replace('${cloud.API}', cloud.API)
+  const sent = JSON.parse(await read('vercel.json')).headers[0].headers
+  assert.equal(sent.find((h: { key: string }) => h.key === 'Content-Security-Policy').value, rule)
+})
+test('the terms name the business and rule out AI training and business use', () => {
+  const html = pages.terms({ siteName: 'A & B', tagline: '', email: '', whatsapp: '', instagram: '' }, 'https://x.test')
+  for (const t of ['A &#38; B', 'train, test, fine-tune', 'written permission', 'laws of Ghana']) assert.ok(html.includes(t), t)
+})

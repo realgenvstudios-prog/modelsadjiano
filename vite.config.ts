@@ -6,5 +6,5 @@ export default defineConfig({
   plugins: [react()],
   base: '/app/',
   publicDir: false,
-  build: { outDir: 'dist', manifest: true, chunkSizeWarningLimit: 1200, rollupOptions: { input: 'web/main.tsx' } },
+  build: { outDir: 'dist', assetsDir: 'files', manifest: true, chunkSizeWarningLimit: 1200, rollupOptions: { input: 'web/main.tsx' } },
 })

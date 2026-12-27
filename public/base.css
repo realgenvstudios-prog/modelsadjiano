@@ -1,5 +1,5 @@
-@font-face{font-family:Familjen;src:url(/font/familjen-grotesk-latin-ext-wght-normal.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+0100-02FF,U+1E00-1EFF,U+20A0-20CF}
-@font-face{font-family:Familjen;src:url(/font/familjen-grotesk-latin-wght-normal.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F,U+2190-2193,U+20AC}
+@font-face{font-family:Familjen;src:url(/fonts/familjen-grotesk-latin-ext-wght-normal.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+0100-02FF,U+1E00-1EFF,U+20A0-20CF}
+@font-face{font-family:Familjen;src:url(/fonts/familjen-grotesk-latin-wght-normal.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F,U+2190-2193,U+20AC}
 :root{color-scheme:light;--wall:#dededb;--floor:#ebebe8;--ink:#111;--soft:#5a5a56;--ease:cubic-bezier(.2,.75,.2,1)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--wall);color:var(--ink);font:16px/1.45 Familjen,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}

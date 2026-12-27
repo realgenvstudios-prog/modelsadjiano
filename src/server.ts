@@ -32,8 +32,9 @@ app.use((_req, res, next) => {
 // Vercel compresses everything itself.
 if (!process.env.VERCEL) app.use(compression())
 app.use(express.static(path.join(root, 'public'), { index: false, extensions: ['html'] }))
-app.use('/font', express.static(path.join(root, 'node_modules/@fontsource-variable/familjen-grotesk/files'), { maxAge: '1y', immutable: true }))
-app.use('/app', express.static(path.join(root, 'dist'), { index: false, maxAge: '1y', immutable: true, fallthrough: false }))
+// Every build gives these files new names, so they can be kept for good. On Vercel too they come from here:
+// it only serves public/ files that are in the repository, not ones made by the build.
+app.use('/app', express.static(path.join(root, 'dist'), { index: false, fallthrough: false, setHeaders: res => { res.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable') } }))
 
 // Public pages
 const base = (req: Request) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')

@@ -1,13 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "express",
-  "buildCommand": "npm run build && node scripts/vercel.mjs",
+  "buildCommand": "npm run build",
   "regions": [
     "dub1"
   ],
   "functions": {
     "src/server.ts": {
-      "includeFiles": "dist/.vite/manifest.json"
+      "includeFiles": "dist/**"
     }
   },
   "rewrites": [
@@ -35,16 +35,7 @@
       ]
     },
     {
-      "source": "/app/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
-        }
-      ]
-    },
-    {
-      "source": "/font/(.*)",
+      "source": "/fonts/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

@@ -1,0 +1,346 @@
+import express, { type NextFunction, type Request, type Response } from 'express'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import * as store from './store.ts'
+import { BadImage, prepare, preview } from './images.ts'
+import { detail, feed, home, lookbook, missing, shop, welcome } from './pages.ts'
+import * as cloud from './cloud.ts'
+
+const PASSWORD = process.env.ADMIN_PASSWORD || ''
+const PORT = Number(process.env.PORT || 3114)
+const WEEK = 7 * 24 * 3600_000
+const root = path.resolve(import.meta.dirname, '..')
+const secret = await store.secret()
+
+const manifest = path.join(root, 'dist/.vite/manifest.json')
+if (!existsSync(manifest)) { console.error('The site is not built yet. Run: npm run build'); process.exit(1) }
+const entry = JSON.parse(readFileSync(manifest, 'utf8'))['web/main.tsx']
+const assets = { js: entry.file as string, css: (entry.css ?? []) as string[] }
+
+const app = express()
+app.disable('x-powered-by')
+app.set('trust proxy', process.env.NODE_ENV === 'production' ? 1 : false)
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Content-Security-Policy': `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: ${cloud.HOST}; connect-src 'self' ${cloud.API}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+  })
+  next()
+})
+app.use(express.static(path.join(root, 'public'), { index: false, extensions: ['html'] }))
+app.use('/font', express.static(path.join(root, 'node_modules/@fontsource-variable/familjen-grotesk/files'), { maxAge: '1y', immutable: true }))
+app.use('/app', express.static(path.join(root, 'dist'), { index: false, maxAge: '1y', immutable: true, fallthrough: false }))
+
+// Public pages
+const base = (req: Request) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')
+const shown = async () => {
+  const [models, products, posts, settings] = await Promise.all([store.liveModels(), store.allProducts(), store.allPosts(), store.getSettings()])
+  return { models, products: store.onSale(products, models), posts, settings }
+}
+app.get('/', async (req, res) => { res.send(home(await shown(), base(req), assets)) })
+app.get('/m/:slug', async (req, res) => {
+  const site = await shown(), m = site.models.find(x => x.slug === req.params.slug)
+  if (!m) { res.status(404).send(missing(site.settings)); return }
+  res.send(detail(m, site, base(req), assets))
+})
+app.get(['/store', '/store/:slug'], async (req, res) => {
+  const site = await shown(), p = site.products.find(x => x.slug === req.params.slug)
+  if (!site.products.length || (req.params.slug && !p)) { res.status(404).send(missing(site.settings)); return }
+  res.send(shop(p ?? null, site, base(req), assets))
+})
+app.get(['/feed', '/feed/:post'], async (req, res) => {
+  const site = await shown(), page = feed(req.params.post ? String(req.params.post) : null, site, base(req), assets)
+  if (!page) { res.status(404).send(missing(site.settings)); return }
+  res.send(page)
+})
+app.get(['/lookbook', '/lookbook/:slug'], async (req, res) => {
+  const site = await shown(), p = site.products.find(x => x.slug === req.params.slug)
+  if (!site.products.length || (req.params.slug && !p)) { res.status(404).send(missing(site.settings)); return }
+  res.send(lookbook(p ?? null, site, base(req), assets))
+})
+app.get('/for/:code', async (req, res) => {
+  const [site, link] = await Promise.all([shown(), store.getLink(req.params.code)])
+  if (!link) { res.status(404).send(missing(site.settings)); return }
+  res.set('Cache-Control', 'no-store').send(welcome(link, site, base(req), assets))
+})
+const previews = new Map<string, Buffer>()
+app.get('/og/:slug.jpg', async (req, res) => {
+  const live = await store.liveModels(), m = live.find(x => x.slug === req.params.slug)
+  if (!live.length || (!m && req.params.slug !== 'home')) { res.sendStatus(404); return }
+  const images = m ? [m.images[0]!] : live.slice(0, 5).map(x => x.images[0]!)
+  const id = images.map(i => i.key).join()
+  if (!previews.has(id)) {
+    if (previews.size > 100) previews.clear()
+    previews.set(id, await preview(images, key => cloud.fetchImage(key, 1800)))
+  }
+  res.type('jpg').set('Cache-Control', 'public, max-age=3600').send(previews.get(id))
+})
+
+const text = (v: unknown, max: number) => String(v ?? '').replace(/\0/g, '').trim().slice(0, max)
+/** Tells visitors apart without keeping their address. */
+const visitor = (req: Request, what: string) => createHash('sha256').update(secret + what + (req.ip ?? '')).digest('hex')
+
+// What visitors send: a few details, and pictures of their products that go straight to Cloudinary.
+const MAX_FILES = 6
+const enquiries = express.Router()
+app.use('/enquiries', enquiries)
+enquiries.use(express.json({ limit: '20kb' }), async (req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  if (req.method !== 'POST') { res.sendStatus(405); return }
+  if (await store.countTry(visitor(req, 'enquiry')) > 20) { res.status(429).json({ error: 'That is a lot of messages. Try again in 15 minutes.' }); return }
+  next()
+})
+enquiries.post('/files', async (req, res) => {
+  const count = Number(req.body?.count)
+  if (!Number.isInteger(count) || count < 1 || count > MAX_FILES) throw new BadImage(`You can send up to ${MAX_FILES} pictures.`)
+  void cloud.sweep()
+  const keys = Array.from({ length: count }, () => randomBytes(9).toString('hex'))
+  await store.expect(keys)
+  res.json({ tickets: keys.map(cloud.ticket) })
+})
+enquiries.post('/', async (req, res) => {
+  const b = req.body ?? {}, brand = text(b.brand, 60), contact = text(b.contact, 80)
+  // People never see this field, so only a bot fills it in.
+  if (b.website) { res.json({ ok: true }); return }
+  if (!brand) throw new BadImage('Add your brand name.')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) && !(/^[\d\s()+.-]+$/.test(contact) && contact.replace(/\D/g, '').length >= 7)) throw new BadImage('Add a WhatsApp number or an email, so we can reply.')
+  const list = (v: unknown, max: number): any[] => Array.isArray(v) ? v.slice(0, max) : []
+  const files = list(b.files, MAX_FILES).map(f => ({ key: text(f?.key, 40), format: text(f?.format, 5) }))
+  if (files.some(f => !/^[0-9a-f]{18}$/.test(f.key) || !/^(png|jpg|webp)$/.test(f.format)) || new Set(files.map(f => f.key)).size < files.length) throw new BadImage('A picture could not be read. Use PNG, JPG or WebP.')
+  // Only names that are really on the site are kept.
+  const { models, products } = await shown(), chosen = list(b.models, 50), liked = list(b.liked, 50)
+  const link = typeof b.link === 'string' ? await store.getLink(b.link) : null
+  if (!await store.addEnquiry({ brand, contact, via: link?.code ?? '', message: text(b.message, 1000), files,
+    models: models.filter(m => chosen.includes(m.slug)).map(m => m.name), liked: products.filter(p => liked.includes(p.slug)).map(p => p.name),
+  })) throw new BadImage('The pictures took too long to arrive. Send it again.')
+  res.json({ ok: true })
+})
+
+// Pages tell the server when they are seen through a private link. Chat apps that only fetch a preview don't run this.
+app.post('/seen', express.json({ limit: '1kb' }), async (req, res) => {
+  const { code, page, first } = req.body ?? {}
+  // Looking at your own links while signed in doesn't count.
+  if (typeof code === 'string' && store.PAGES.includes(page) && !signedIn(req) && await store.countTry(visitor(req, 'seen')) <= 60) await store.seeLink(code, page, first === true)
+  res.sendStatus(204)
+})
+
+// Signing in
+const digest = (s: string) => createHash('sha256').update(s).digest()
+const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b))
+// The password is part of the signature, so changing it signs everyone out.
+const sign = (expires: string) => createHmac('sha256', secret + PASSWORD).update(expires).digest('hex')
+function signedIn(req: Request) {
+  const [expires = '', mac = ''] = (/(?:^|;\s*)admin=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '').split('.')
+  return !!PASSWORD && Number(expires) > Date.now() && same(mac, sign(expires))
+}
+const cookie = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', path: '/' } as const
+
+const api = express.Router()
+app.use('/api', api)
+api.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  // Other sites can't set this header, so they can't act for a signed-in admin.
+  if (req.method !== 'GET' && !req.get('x-admin')) { res.sendStatus(403); return }
+  next()
+})
+api.use(express.json({ limit: '100kb' }))
+api.post('/login', async (req, res) => {
+  if (!PASSWORD) { res.status(503).json({ error: 'Set ADMIN_PASSWORD on the server, then restart it.' }); return }
+  const who = visitor(req, 'login')
+  if (await store.countTry(who) > 10) { res.status(429).json({ error: 'Too many tries. Wait 15 minutes.' }); return }
+  if (!same(String(req.body?.password ?? ''), PASSWORD)) { res.status(401).json({ error: 'That password is not right.' }); return }
+  await store.forgetTries(who)
+  const expires = String(Date.now() + WEEK)
+  res.cookie('admin', `${expires}.${sign(expires)}`, { ...cookie, maxAge: WEEK }).json({ ok: true })
+})
+api.post('/logout', (_req, res) => { res.clearCookie('admin', cookie).json({ ok: true }) })
+api.use((req, res, next) => { if (signedIn(req)) next(); else res.status(401).json({ error: 'Sign in first.' }) })
+
+// Admin
+async function state() {
+  const [models, products, posts, settings, sent, links] = await Promise.all([store.allModels(), store.allProducts(), store.allPosts(), store.getSettings(), store.allEnquiries(), store.allLinks()])
+  const enquiries = sent.map(e => ({ ...e, files: e.files.map(f => cloud.originalUrl(f.key, f.format)) }))
+  return { models, products, posts, settings, enquiries, links, media: cloud.MEDIA, cloud: cloud.NAME }
+}
+const whole = (v: unknown) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0 }
+const model = async (req: Request) => {
+  const m = await store.getModel(whole(req.params.id))
+  if (!m) throw new BadImage('That model no longer exists.')
+  return m
+}
+
+api.get('/state', async (_req, res) => { res.json(await state()) })
+api.post('/models', async (req, res) => {
+  const name = text(req.body?.name, 40) || 'New model'
+  const m = await store.addModel(name[0]!.toUpperCase() + name.slice(1))
+  res.json({ ...await state(), added: m.id })
+})
+// Images go from the browser straight to Cloudinary, because hosts such as Vercel limit how much a request may carry.
+// Then each one is prepared here: cropped to the figure, sized, and given to its model.
+api.post('/uploads', async (req, res) => {
+  const count = Math.min(whole(req.body?.count), 400)
+  if (!count) throw new BadImage('No files were chosen.')
+  await cloud.sweep()
+  const keys = Array.from({ length: count }, () => randomBytes(9).toString('hex'))
+  await store.expect(keys)
+  res.json({ tickets: keys.map(cloud.ticket) })
+})
+/** Prepares an image that has arrived on Cloudinary and hands it over. If anything fails, it is cleared from there. */
+async function receive(body: any, use: (i: store.NewImage & { edge: string }) => Promise<unknown>) {
+  const key = text(body?.key, 40), format = text(body?.format, 5)
+  if (!/^[a-z]+$/.test(format)) throw new BadImage('This is not an image this site can read. Use PNG, WebP or JPG.')
+  if (!await store.expected(key)) throw new BadImage('This upload took too long. Add the image again.')
+  try {
+    const { image, files } = await prepare(await cloud.fetchOriginal(key, format))
+    await Promise.all(files.map(f => cloud.put(key, f.size, f.data)))
+    await use({ key, ...image })
+  } catch (e) {
+    await store.discard(key)
+    await cloud.sweep()
+    throw e
+  }
+}
+api.post('/models/:id/images', async (req, res) => {
+  const m = await model(req)
+  if (await store.placed(text(req.body?.key, 40))) { res.json({ ok: true }); return }
+  await receive(req.body, i => store.addImage(m.id, i, req.body?.kind === 'outfit' ? 'outfit' : 'pose'))
+  res.json({ ok: true })
+})
+
+const product = async (req: Request) => {
+  const p = await store.getProduct(whole(req.params.id))
+  if (!p) throw new BadImage('That product no longer exists.')
+  return p
+}
+api.post('/products', async (req, res) => {
+  const name = text(req.body?.name, 60) || 'New product'
+  let added = await store.placed(text(req.body?.key, 40))
+  if (!added) await receive(req.body, async i => { added = await store.addProduct(name[0]!.toUpperCase() + name.slice(1), i) })
+  res.json({ added })
+})
+api.put('/products/:id/flat', async (req, res) => {
+  const p = await product(req)
+  await receive(req.body, i => store.replaceFlat(p, i))
+  await cloud.sweep()
+  res.json({ ok: true })
+})
+api.patch('/products/:id', async (req, res) => {
+  const p = await product(req), b = req.body ?? {}, patch: store.ProductPatch = {}
+  if ('name' in b) { patch.name = text(b.name, 60); if (!patch.name) throw new BadImage('A product needs a name.') }
+  if ('price' in b) patch.price = text(b.price, 20)
+  if ('sizes' in b) patch.sizes = text(b.sizes, 80)
+  if ('note' in b) patch.note = text(b.note, 400)
+  if ('published' in b) {
+    if (b.published && !p.looks.length) throw new BadImage('Choose at least one model image wearing it first.')
+    patch.published = !!b.published
+  }
+  await store.updateProduct(p, patch)
+  res.json(await state())
+})
+api.put('/products/:id/looks', async (req, res) => {
+  const p = await product(req), ids = idList(req.body?.ids)
+  if (p.published && !ids.length) throw new BadImage('This is the only image wearing it. Take the product off the store first, or choose another.')
+  await store.setLooks(p.id, ids)
+  res.json(await state())
+})
+api.delete('/products/:id', async (req, res) => {
+  await store.deleteProduct((await product(req)).id)
+  await cloud.sweep()
+  res.json(await state())
+})
+api.post('/posts', async (req, res) => {
+  if (!await store.placed(text(req.body?.key, 40))) await receive(req.body, store.addPost)
+  res.json({ ok: true })
+})
+api.patch('/posts/:id', async (req, res) => { await store.captionPost(whole(req.params.id), text(req.body?.caption, 200)); res.json(await state()) })
+api.delete('/posts/:id', async (req, res) => {
+  await store.deletePost(whole(req.params.id))
+  await cloud.sweep()
+  res.json(await state())
+})
+api.patch('/models/:id', async (req, res) => {
+  const m = await model(req), b = req.body ?? {}, patch: store.ModelPatch = {}
+  if ('name' in b) { patch.name = text(b.name, 40); if (!patch.name) throw new BadImage('A model needs a name.') }
+  if ('category' in b) patch.category = text(b.category, 30)
+  if ('note' in b) patch.note = text(b.note, 400)
+  for (const k of store.DETAILS) if (k in b) patch[k] = text(b[k], 60)
+  if ('height' in b) {
+    const h = b.height === '' || b.height === null ? null : Math.round(Number(b.height))
+    if (h !== null && !(h >= 50 && h <= 230)) throw new BadImage('Height should be between 50 and 230 cm.')
+    patch.height = h
+  }
+  if ('published' in b) {
+    if (b.published && !m.images.length) throw new BadImage('Add an image before showing this model.')
+    patch.published = !!b.published
+  }
+  await store.updateModel(m, patch)
+  res.json(await state())
+})
+api.delete('/models/:id', async (req, res) => {
+  await store.deleteModel((await model(req)).id)
+  await cloud.sweep()
+  res.json(await state())
+})
+api.patch('/images/:id', async (req, res) => { await store.labelImage(whole(req.params.id), text(req.body?.label, 40)); res.json(await state()) })
+api.delete('/images/:id', async (req, res) => {
+  const id = whole(req.params.id), m = await store.ownerOf(id)
+  if (!m) throw new BadImage('That image no longer exists.')
+  if (m.published && m.images.length === 1) throw new BadImage('This is the only image. Hide the model first, or add another image.')
+  await store.deleteImage(id)
+  await cloud.sweep()
+  res.json(await state())
+})
+const idList = (v: unknown) => {
+  if (!Array.isArray(v)) throw new BadImage('No order was sent.')
+  return v.map(whole).filter(Boolean)
+}
+api.put('/models/:id/images', async (req, res) => {
+  const m = await model(req), poses = idList(req.body?.pose), outfits = idList(req.body?.outfit)
+  await store.arrange(m.id, 'pose', poses)
+  await store.arrange(m.id, 'outfit', outfits)
+  res.json(await state())
+})
+api.put('/order/models', async (req, res) => {
+  await store.reorder(idList(req.body?.ids))
+  res.json(await state())
+})
+api.put('/order/products', async (req, res) => {
+  await store.reorder(idList(req.body?.ids), 'products')
+  res.json(await state())
+})
+api.put('/order/posts', async (req, res) => {
+  await store.reorder(idList(req.body?.ids), 'posts')
+  res.json(await state())
+})
+api.patch('/enquiries/:id', async (req, res) => { await store.markEnquiry(whole(req.params.id), !!req.body?.done); res.json(await state()) })
+api.delete('/enquiries/:id', async (req, res) => {
+  await store.deleteEnquiry(whole(req.params.id))
+  await cloud.sweep()
+  res.json(await state())
+})
+api.post('/links', async (req, res) => {
+  const brand = text(req.body?.brand, 24)
+  if (!brand) throw new BadImage('Type the brand name first.')
+  const { code } = await store.addLink(brand)
+  res.json({ ...await state(), code })
+})
+api.delete('/links/:id', async (req, res) => { await store.deleteLink(whole(req.params.id)); res.json(await state()) })
+api.put('/settings', async (req, res) => {
+  for (const k of store.SETTING_KEYS) if (k in (req.body ?? {})) {
+    const value = text(req.body[k], 160)
+    if (k === 'siteName' && !value) throw new BadImage('The site needs a name.')
+    await store.setValue(k, value)
+  }
+  res.json(await state())
+})
+
+app.use(async (_req, res) => { res.status(404).send(missing(await store.getSettings())) })
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof BadImage) { res.status(400).json({ error: err.message }); return }
+  if (err?.status >= 400 && err.status < 500) { res.sendStatus(err.status); return }
+  console.error(err)
+  res.status(500).json({ error: 'Something went wrong on the server.' })
+})
+
+app.listen(PORT, () => console.log(`Site   http://localhost:${PORT}\nAdmin  http://localhost:${PORT}/admin${PASSWORD ? '' : '  (locked: set ADMIN_PASSWORD)'}`))

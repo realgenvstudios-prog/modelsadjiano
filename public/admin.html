@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/admin.css">
+<script type="module" src="/admin.js"></script>
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Admin</h1>
+  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+  <button class="solid">Sign in</button>
+  <p id="login-error" role="alert"></p>
+</form>
+<div id="app" hidden>
+  <header>
+    <h1 id="site"></h1>
+    <div class="tabs" role="group" aria-label="Section"><button id="tab-models" aria-pressed="true">Models</button><button id="tab-products" aria-pressed="false">Products</button><button id="tab-posts" aria-pressed="false">Feed</button><button id="tab-links" aria-pressed="false">Links</button><button id="tab-enquiries" aria-pressed="false">Enquiries</button></div>
+    <p id="status" role="status"></p>
+    <nav><button id="open-settings">Site details</button><a href="/" target="_blank">View site</a><button id="logout">Sign out</button></nav>
+  </header>
+  <div class="cols" id="models">
+    <section aria-label="Models">
+      <label class="drop" id="drop"><input type="file" id="new-files" accept="image/png,image/webp,image/jpeg" multiple><b>Drop model images here</b><span>or choose them, as many as you like at once. New models get them as poses, models you already have get them as outfits.</span></label>
+      <button class="solid" id="new-model">New model</button>
+      <ol id="list" class="list"></ol>
+    </section>
+    <main id="editor" class="editor"></main>
+  </div>
+  <div class="cols" id="products" hidden>
+    <section aria-label="Products">
+      <label class="drop" id="flat-drop"><input type="file" id="new-flats" accept="image/png,image/webp,image/jpeg" multiple><b>Drop flat lays here</b><span>or choose them, as many as you like at once. Each one becomes a product, named after its file.</span></label>
+      <ol id="product-list" class="list"></ol>
+    </section>
+    <main id="product-editor" class="editor"></main>
+  </div>
+  <div id="posts" class="feed" hidden>
+    <label class="drop" id="post-drop"><input type="file" id="new-posts" accept="image/png,image/webp,image/jpeg" multiple><b>Drop feed pictures here</b><span>or choose them, as many as you like at once. Livelier pictures work best: walking, sitting, outdoors, close up.</span></label>
+    <p class="hint" id="post-hint"></p>
+    <ul class="shots" id="post-list"></ul>
+  </div>
+  <div id="links" class="links" hidden>
+    <form id="new-link"><label>Brand name<input id="link-brand" maxlength="24" placeholder="Ama Styles" required autocomplete="off"></label><button class="solid">Make their link</button></form>
+    <p class="hint">They get a page with their name on it, and the store, feed and lookbook open as theirs. You see when they open it.</p>
+    <p class="warn" id="link-local" hidden>This site is still only on your computer, so a link you send now won't open for anyone else. Links made after the launch will.</p>
+    <ul id="link-list"></ul>
+  </div>
+  <div id="enquiries" class="enquiries" hidden></div>
+</div>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog">
+    <h2 id="settings-title">Site details</h2>
+    <label>Site name<input name="siteName" maxlength="160" required></label>
+    <label>One line about it<input name="tagline" maxlength="160"></label>
+    <label>WhatsApp number, with country code<input name="whatsapp" inputmode="tel" maxlength="40"></label>
+    <label>Email<input name="email" type="email" maxlength="160"></label>
+    <label>Instagram<input name="instagram" maxlength="160"></label>
+    <p>“Contact” and “Ask about” open WhatsApp if there is a number, then email, then Instagram. With none, they stay off the site.</p>
+    <p id="cloud"></p>
+    <div class="row"><button class="solid" value="save">Save</button><button value="cancel" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="sort" aria-labelledby="sort-title"><form method="dialog">
+  <h2 id="sort-title"></h2>
+  <button class="choice" id="by-name" value="name"><b>Sort by file name</b><ul id="by-name-list"></ul></button>
+  <button class="choice" id="one" value="one"><b>All the same person</b><span id="one-text"></span></button>
+  <button class="choice" id="each" value="each"><b>All different people</b><span id="each-text"></span></button>
+  <button value="" class="cancel">Cancel</button>
+</form></dialog>
+<dialog id="confirm"><form method="dialog"><p id="question"></p><div class="row"><button class="solid" id="yes" value="yes">Delete</button><button value="no">Keep</button></div></form></dialog>
+</body>
+</html>

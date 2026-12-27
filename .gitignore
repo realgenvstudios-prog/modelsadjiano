@@ -1,0 +1,13 @@
+node_modules
+data
+dist
+.env
+.env.*
+!.env.example
+.DS_Store
+.vercel
+# Original pictures stay on this computer. The site's own images are on Cloudinary.
+/*.png
+/*.jpg
+/*.webp
+/seed

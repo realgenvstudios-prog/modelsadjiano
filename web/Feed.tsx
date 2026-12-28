@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Enquiry, recall, remember, usePicks } from './Enquiry'
 import { Arrow, Rights } from './parts'
 import { Flat, Person, Sign, useBrand } from './Store'
+import { lean, Tell, useTell } from './tell'
 import { picture, type FeedData, type Photo, type Product, type Worn } from './types'
 
 type Slide = { kind: 'full' | 'close'; w: Worn } | { kind: 'group'; people: Worn[] } | { kind: 'flat'; p: Product } | { kind: 'photo'; photo: Photo }
@@ -149,10 +150,13 @@ type ReelProps = {
   list: Post[]; start: number; name: string; handle: string; likes: string[]; saves: string[]; following: boolean; busy: boolean
   onLike: (id: string, on?: boolean) => void; onSave: (id: string) => void; onFollow: () => void; onClose: () => void; onAsk: (models?: string[]) => void
 }
-/** Swipe up for the next post, sideways for more of the same one. */
+/** Swipe up, sideways for more of the same one. */
 function Reel({ list, start, onClose, busy, ...rest }: ReelProps) {
   const box = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState(start)
+  // One thing at a time: first that the next post is below, and on that post, that there are more pictures beside it.
+  const tell = useTell('posts', at < list.length && !busy, () => lean(box.current?.children, 'Y', 56)), learned = tell.done
+  useEffect(() => { if (at !== start) learned() }, [at, start, learned])
   useLayoutEffect(() => { const b = box.current!; b.scrollTop = start * b.clientHeight; b.focus({ preventScroll: true }) }, [start])
   const go = useCallback((by: number) => { const b = box.current!; b.scrollTo({ top: (Math.round(b.scrollTop / b.clientHeight) + by) * b.clientHeight, behavior: calm ? 'auto' : 'smooth' }) }, [])
   useEffect(() => { const p = list[at]; if (p && idIn(location.pathname) && idIn(location.pathname) !== p.id) history.replaceState(null, '', `/feed/${p.id}`) }, [at, list])
@@ -169,7 +173,7 @@ function Reel({ list, start, onClose, busy, ...rest }: ReelProps) {
   return <motion.div className="reel" role="region" aria-label="Posts" initial={{ opacity: 0, scale: .97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .98 }} transition={{ duration: .28, ease: [.2, .75, .2, 1] }}>
     <button className="leave" onClick={() => onClose()}><Arrow back />All posts</button>
     <div className="reel-box" ref={box} tabIndex={-1} onScroll={e => { const b = e.currentTarget; setAt(Math.round(b.scrollTop / b.clientHeight)) }}>
-      {list.map((p, i) => <PostView key={p.id} p={p} i={i} near={Math.abs(i - at) < 2} now={i === at} {...rest} />)}
+      {list.map((p, i) => <PostView key={p.id} p={p} i={i} near={Math.abs(i - at) < 2} now={i === at} up={tell.shown} side={tell.learned && !busy} {...rest} />)}
       <section className="reel-end" inert={at !== list.length}><h2>Your products could be next</h2><p>Send a plain photo, choose the models, and get pictures ready to post.</p>
         <button className="add" onClick={() => rest.onAsk()}>Send your product</button></section>
     </div>
@@ -177,13 +181,15 @@ function Reel({ list, start, onClose, busy, ...rest }: ReelProps) {
   </motion.div>
 }
 
-type PostProps = Omit<ReelProps, 'list' | 'start' | 'onClose' | 'busy'> & { p: Post; i: number; near: boolean; now: boolean }
-function PostView({ p, i, near, now, name, handle, likes, saves, following, onLike, onSave, onFollow, onAsk }: PostProps) {
+type PostProps = Omit<ReelProps, 'list' | 'start' | 'onClose' | 'busy'> & { p: Post; i: number; near: boolean; now: boolean; up: boolean; side: boolean }
+function PostView({ p, i, near, now, up, side, name, handle, likes, saves, following, onLike, onSave, onFollow, onAsk }: PostProps) {
   const row = useRef<HTMLUListElement>(null)
   const [slide, setSlide] = useState(0)
   const [hearts, setHearts] = useState<{ id: number; x: number; y: number }[]>([])
   const tap = useRef({ at: 0, x: 0, y: 0 })
   const liked = likes.includes(p.id), saved = saves.includes(p.id), s = p.slides[slide]
+  const tell = useTell('pictures', now && side && p.slides.length > 1, () => lean(row.current?.children, 'X', 44)), learned = tell.done
+  useEffect(() => { if (slide) learned() }, [slide, learned])
   const go = (by: number) => { const r = row.current!; r.scrollTo({ left: (Math.round(r.scrollLeft / r.clientWidth) + by) * r.clientWidth, behavior: calm ? 'auto' : 'smooth' }) }
   // The picture on show decides whose name is here.
   const shown = !s || s.kind === 'flat' || s.kind === 'photo' ? [] : s.kind === 'group' ? s.people.map(w => w.model) : [s.w.model]
@@ -207,6 +213,8 @@ function PostView({ p, i, near, now, name, handle, likes, saves, following, onLi
         <button className="side-go" data-go="1" aria-label="Next picture" disabled={slide === p.slides.length - 1} onClick={() => go(1)}><Arrow /></button>
         <p className="dots" aria-label={`Picture ${slide + 1} of ${p.slides.length}`}>{p.slides.map((_, n) => <i key={n} className={n === slide ? 'on' : ''} />)}</p>
       </div>}
+      <Tell shown={now && up} up>Swipe up</Tell>
+      <Tell shown={tell.shown}>Swipe</Tell>
     </div>
     <div className="post-side">
       <div className="rail">

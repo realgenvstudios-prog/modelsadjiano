@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
+import { Row } from './tell'
 import { picture, type Person } from './types'
 
 const curve = [.2, .75, .2, 1] as const
@@ -62,8 +63,8 @@ export function Looks({ p, at, onPick }: { p: Person; at: number; onPick: (i: nu
     const group = all.filter(x => x.shot.kind === kind), chosen = group.find(x => x.i === at)
     return group.length > 0 && <section key={kind} className="looks" aria-label={title}>
       <h2>{title}{chosen?.shot.label && <span>{chosen.shot.label}</span>}</h2>
-      <ul>{group.map(({ shot, i }, n) => <li key={shot.key}><button aria-pressed={i === at} title={shot.label} aria-label={shot.label || `${kind === 'pose' ? 'Pose' : 'Outfit'} ${n + 1}`} onClick={() => onPick(i)}>
-        <img src={picture(shot, 700)} alt="" loading="lazy" className={shot.cutout ? '' : 'photo'} /></button></li>)}</ul>
+      <Row>{group.map(({ shot, i }, n) => <li key={shot.key}><button aria-pressed={i === at} title={shot.label} aria-label={shot.label || `${kind === 'pose' ? 'Pose' : 'Outfit'} ${n + 1}`} onClick={() => onPick(i)}>
+        <img src={picture(shot, 700)} alt="" loading="lazy" className={shot.cutout ? '' : 'photo'} /></button></li>)}</Row>
     </section>
   })}</>
 }

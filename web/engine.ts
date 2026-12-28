@@ -85,6 +85,13 @@ export class Engine {
     this.to = this.limit(i)
     if (instant || this.calm) { this.pos = this.to; this.vPos = 0 }
   }
+  /** Leans a little toward the next person and back, to show that the line moves sideways. */
+  peek() {
+    if (this.drag || this.calm || this.n < 2 || Math.abs(this.to - this.pos) > .01) return
+    const at = this.to, by = mix(.3, .13, this.open), lean = at + (!this.loops && at + by > this.n - 1 ? -by : by)
+    this.to = lean
+    setTimeout(() => { if (this.to === lean && !this.drag?.moved) this.to = at }, 480)
+  }
   step(d: number) { this.to = this.limit(Math.round(this.to) + d) }
 
   wheel(delta: number) {

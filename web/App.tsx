@@ -4,6 +4,7 @@ import { Engine } from './engine'
 import { Enquiry, usePicks } from './Enquiry'
 import { drop, load, ready } from './load'
 import { Arrow, Brief, Facts, Looks, Name, rise, useSettled } from './parts'
+import { useTell } from './tell'
 import { picture, type Data, type Person, type Shot } from './types'
 
 /** A phone, either way up. */
@@ -36,6 +37,8 @@ export function App({ data }: { data: Data }) {
   }, [engine])
   /** Once the line moves, the name belongs to whoever arrives in the middle, not to the resting cursor. */
   const travel = useCallback(() => { engine.hover = null; setHover(null) }, [engine])
+
+  const tell = useTell('line', !crowd && !asking && list.length > 1, () => engine.peek()), learned = tell.done
 
   // Set up the engine once, before the first paint of the figures.
   if (!engine.n) {
@@ -131,6 +134,7 @@ export function App({ data }: { data: Data }) {
     const up = () => {
       if (!engine.drag) return
       dragged.current = engine.release()
+      if (dragged.current) learned()
       stage.current?.classList.remove('held')
       // The click that follows a drag must not open anyone.
       setTimeout(() => { dragged.current = false })
@@ -142,7 +146,7 @@ export function App({ data }: { data: Data }) {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up)
       document.documentElement.removeEventListener('pointerleave', leave)
     }
-  }, [engine, travel])
+  }, [engine, travel, learned])
 
   /** How far someone is from the middle of the line, or null if their picture isn't needed yet. */
   const rankOf = (p: Person) => {
@@ -208,9 +212,9 @@ export function App({ data }: { data: Data }) {
           <div className="actions"><button className="ask" onClick={() => { if (!picks.includes(named.slug)) setPicks([...picks, named.slug]); setAsking(true) }}>Use this model</button><Share name={named.name} /></div>
           </motion.div></AnimatePresence>
         </motion.aside>}
-        {!crowd && list.length > 1 && <motion.div key="steps" className="steps" {...rise}>
-          <button aria-label="Previous model" onClick={() => { travel(); engine.step(-1) }}><Arrow back /></button>
-          <button aria-label="Next model" onClick={() => { travel(); engine.step(1) }}><Arrow /></button>
+        {!crowd && list.length > 1 && <motion.div key="steps" className={`steps ${tell.shown ? 'telling' : ''}`} {...rise}>
+          <button aria-label="Previous model" onClick={() => { travel(); learned(); engine.step(-1) }}><Arrow back /></button>
+          <button aria-label="Next model" onClick={() => { travel(); learned(); engine.step(1) }}><Arrow /></button>
         </motion.div>}
       </AnimatePresence>
       <Enquiry open={asking} onClose={() => setAsking(false)} cast={cast} picks={picks} onPicks={setPicks} contact={site.contact} />

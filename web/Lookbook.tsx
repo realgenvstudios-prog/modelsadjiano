@@ -4,6 +4,7 @@ import { Enquiry, usePicks } from './Enquiry'
 import { listed, useMarks, View } from './Feed'
 import { Arrow, Rights } from './parts'
 import { Flat, Person, Sign, useBrand } from './Store'
+import { lean, Tell, useTell } from './tell'
 import { picture, type BookData, type Product, type Worn } from './types'
 
 type Style = { n: number; p: Product; people: Worn[] }
@@ -94,6 +95,11 @@ export function Lookbook({ data }: { data: BookData }) {
     return () => b.removeEventListener('wheel', wheel)
   }, [step])
 
+  const tell = useTell('book', narrow && at > 0 && at < end && !asking, () => lean(book.current?.children, 'X', 44)), learned = tell.done
+  // Turning one page inside the book is all there is to learn. Opening it or jumping to a chapter doesn't count.
+  const before = useRef(at)
+  useEffect(() => { if (before.current > 0 && at > 0 && Math.abs(at - before.current) === 1) learned(); before.current = at }, [at, learned])
+
   const front = useMemo(() => chapters.map(c => styles.find(s => s.people[0]!.model.category === c && s.people[0]!.model.height)?.people[0]).filter(Boolean).slice(0, 3) as Worn[], [chapters, styles])
   const pick = (s: Style) => mark(s.p.slug)
   const ask = () => {
@@ -120,7 +126,7 @@ export function Lookbook({ data }: { data: BookData }) {
       <section className="reel-end" inert={now !== last} aria-label="End"><h2>Make this your style book</h2><p>Send your designs. We put them on the models, number them, and your customers pick.</p>
         <button className="add" onClick={ask}>Send your product</button><button className="plain" onClick={() => to(0, false)}>Back to the cover</button><Rights name={data.site.name} /></section>
     </div>
-    <footer className="book-foot">
+    <footer className="book-foot"><Tell shown={tell.shown}>Swipe</Tell>
       <nav aria-label="Chapters">{chapters.map(c => <button key={c} aria-current={c === chapter} onClick={() => to(pageOf(spreads.findIndex(s => s.chapter === c) + 1), false)}>{c}{c === chapter && <motion.i layoutId="mark" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}</button>)}
         <button onClick={() => all.current!.showModal()}>All styles</button></nav>
       <button className="your-picks" disabled={!picked.length} onClick={() => list.current!.showModal()}>{picked.length ? <>Your picks <motion.b key={picked.length} initial={{ scale: 1.4 }} animate={{ scale: 1 }}>{picked.length}</motion.b></> : 'No picks yet'}</button>

@@ -88,3 +88,12 @@ dl{margin:0;display:grid;gap:7px}dl div{display:grid;grid-template-columns:84px 
   dl{grid-template-columns:auto auto;justify-content:start;gap:0 24px;font-size:15px}dl div{grid-template-columns:auto 1fr;gap:10px}.wide{grid-column:1/-1}
 }
 @media(max-height:500px) and (max-width:639px){.line .steps{display:none}.choose{right:var(--g)}}
+
+/* Small signs of which way things move. They show on touch screens and stop once the visitor has made the move. */
+.tells{position:absolute;z-index:3;left:50%;bottom:50px;translate:-50% 0;display:flex;align-items:center;gap:8px;padding:7px 12px 7px 16px;border-radius:99px;background:#fffd;color:#111;font-size:15px;font-weight:500;white-space:nowrap;pointer-events:none}
+.book-foot .tells{bottom:calc(100% + 16px)}
+.tells svg{width:18px;height:18px}.tells.up svg{rotate:-90deg}
+@media(prefers-reduced-motion:no-preference){.tells svg,.telling button:last-child svg{animation:drift 1.3s var(--ease) infinite}}
+@keyframes drift{0%,100%{transform:none}45%{transform:translateX(5px)}}
+.looks ul{--l:#000;--r:#000}.looks .more-left{--l:#0000}.looks .more-right{--r:#0000}
+.looks .more-left,.looks .more-right{-webkit-mask:linear-gradient(90deg,var(--l),#000 32px calc(100% - 32px),var(--r));mask:linear-gradient(90deg,var(--l),#000 32px calc(100% - 32px),var(--r))}

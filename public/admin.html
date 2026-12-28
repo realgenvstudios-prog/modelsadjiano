@@ -19,7 +19,7 @@
 <div id="app" hidden>
   <header>
     <h1 id="site"></h1>
-    <div class="tabs" role="group" aria-label="Section"><button id="tab-models" aria-pressed="true">Models</button><button id="tab-products" aria-pressed="false">Products</button><button id="tab-posts" aria-pressed="false">Feed</button><button id="tab-links" aria-pressed="false">Links</button><button id="tab-enquiries" aria-pressed="false">Enquiries</button></div>
+    <div class="tabs" role="group" aria-label="Section"><button id="tab-models" aria-pressed="true">Models</button><button id="tab-products" aria-pressed="false">Products</button><button id="tab-posts" aria-pressed="false">Feed</button><button id="tab-links" aria-pressed="false">Links</button><button id="tab-enquiries" aria-pressed="false">Enquiries</button><button id="tab-clients" aria-pressed="false">Clients</button></div>
     <p id="status" role="status"></p>
     <nav><button id="open-settings">Site details</button><a href="/" target="_blank">View site</a><button id="logout">Sign out</button></nav>
   </header>
@@ -50,6 +50,13 @@
     <ul id="link-list"></ul>
   </div>
   <div id="enquiries" class="enquiries" hidden></div>
+  <div class="cols" id="clients" hidden>
+    <section aria-label="Clients">
+      <form id="new-client"><label>Client or brand name<input id="client-name" maxlength="60" placeholder="Ama Styles" required autocomplete="off"></label><button class="solid">Add client</button></form>
+      <ol id="client-list" class="list"></ol>
+    </section>
+    <main id="client-editor"></main>
+  </div>
 </div>
 <dialog id="settings" aria-labelledby="settings-title">
   <form method="dialog">

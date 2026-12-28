@@ -41,8 +41,22 @@ export const ticket = (key: string) => ({
 })
 /** Cloudinary only finds a private file when its type is in the address. */
 export function originalUrl(key: string, format: string) {
-  const file = `${original(key)}.${format}`, mark = sha1(file + account.secret).digest('base64').replace(/\+/g, '-').replace(/\//g, '_').slice(0, 8)
-  return `${HOST}/${NAME}/image/private/s--${mark}--/v1/${file}`
+  return privateUrl(`${original(key)}.${format}`)
+}
+function privateUrl(file: string, change = '') {
+  const mark = sha1(change + file + account.secret).digest('base64').replace(/\+/g, '-').replace(/\//g, '_').slice(0, 8)
+  return `${HOST}/${NAME}/image/private/s--${mark}--/${change}v1/${file}`
+}
+/** A web size of a client's finished picture without the preview mark. */
+export const cleanUrl = (key: string, size: number) => privateUrl(`models/${key}-${size}.webp`)
+/** The original as it was uploaded, saved under its own file name. */
+export const downloadUrl = (key: string, format: string) => privateUrl(`${original(key)}.${format}`, 'fl_attachment/')
+/** Cloudinary packs the originals itself. The address works for an hour. */
+export function zipUrl(name: string, keys: string[]) {
+  const ids = keys.map(original), rest = { mode: 'download', target_format: 'zip', type: 'private', flatten_folders: 'true', use_original_filename: 'true',
+    target_public_id: name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim() || 'Pictures' }
+  const { public_ids, ...sent }: Record<string, string> = signed({ ...rest, public_ids: ids.join(',') })
+  return `${API}/v1_1/${NAME}/image/generate_archive?${new URLSearchParams([...Object.entries(sent), ...ids.map(id => ['public_ids[]', id])])}`
 }
 export async function fetchOriginal(key: string, format: string) {
   const res = await fetch(originalUrl(key, format), { signal: AbortSignal.timeout(30_000) })
@@ -54,9 +68,9 @@ export async function fetchImage(key: string, size: number) {
   if (!res.ok) throw new Error(`Cloudinary: ${res.status} for ${key}`)
   return Buffer.from(await res.arrayBuffer())
 }
-export async function put(key: string, size: number, file: Buffer) {
+export async function put(key: string, size: number, file: Buffer, type: 'upload' | 'private' = 'upload') {
   const form = new FormData()
-  for (const [k, v] of Object.entries(signed({ public_id: `models/${key}-${size}`, overwrite: 'true' }))) form.append(k, v)
+  for (const [k, v] of Object.entries(signed({ public_id: `models/${key}-${size}`, overwrite: 'true', ...(type === 'private' && { type }) }))) form.append(k, v)
   form.append('file', new Blob([new Uint8Array(file)], { type: 'image/webp' }), 'image.webp')
   await answer(await fetch(`${API}/v1_1/${NAME}/image/upload`, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) }))
 }
@@ -73,7 +87,9 @@ async function remove(type: 'upload' | 'private', ids: string[]) {
 export async function sweep() {
   try {
     for (let keys = await store.dueImages(); keys.length; keys = await store.dueImages()) {
-      await Promise.all([remove('upload', keys.flatMap(k => [`models/${k}-700`, `models/${k}-1800`])), remove('private', keys.map(original))])
+      // Clients' pictures also have private copies without the preview mark.
+      const web = keys.flatMap(k => [`models/${k}-700`, `models/${k}-1800`])
+      await Promise.all([remove('upload', web), remove('private', keys.map(original)), remove('private', web)])
       await store.cleared(keys)
     }
   } catch (e) { console.error((e as Error).message) }

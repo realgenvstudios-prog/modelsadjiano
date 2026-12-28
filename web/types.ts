@@ -13,3 +13,9 @@ export type Photo = Omit<Shot, 'kind' | 'label'> & { id: string; edge: string; c
 export type FeedData = { page: 'feed'; site: { name: string; contact: string }; open: string | null; photos: Photo[]; products: Product[]; cast: Cast[] }
 export type BookData = Omit<StoreData, 'page'> & { page: 'lookbook' }
 export type WelcomeData = { page: 'welcome'; site: { name: string; contact: string }; code: string; brand: string; cast: Cast[]; products: Product[] }
+
+/** A client's flat lay, and a finished picture. The server only sends clean addresses once a job is final. */
+export type Piece = { id: number; name: string; cutout: boolean; edge: string; small: string; big: string }
+export type Made = Piece & { item: number | null; cx: number; status: 'new' | 'approved' | 'change'; note: string }
+export type ClientJob = { id: number; title: string; stage: 'making' | 'preview' | 'final'; packs: number[]; items: Piece[]; results: Made[] }
+export type ClientData = { page: 'client'; site: { name: string; contact: string }; code: string; name: string; jobs: ClientJob[] }

@@ -4,8 +4,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import * as store from './store.ts'
-import { BadImage, prepare, preview } from './images.ts'
-import { detail, feed, home, lookbook, missing, shop, terms, welcome } from './pages.ts'
+import * as clients from './clients.ts'
+import { BadImage, mark, prepare, preview } from './images.ts'
+import { client as clientPage, closed, detail, feed, home, lookbook, missing, shop, terms, welcome } from './pages.ts'
 import * as cloud from './cloud.ts'
 
 const PASSWORD = process.env.ADMIN_PASSWORD || ''
@@ -82,6 +83,7 @@ app.get('/og/:slug.jpg', async (req, res) => {
   res.type('jpg').set('Cache-Control', 'public, max-age=3600, s-maxage=86400').send(previews.get(id))
 })
 
+const whole = (v: unknown) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0 }
 const text = (v: unknown, max: number) => String(v ?? '').replace(/\0/g, '').trim().slice(0, max)
 /** Tells visitors apart without keeping their address. */
 const visitor = (req: Request, what: string) => createHash('sha256').update(secret + what + (req.ip ?? '')).digest('hex')
@@ -130,6 +132,49 @@ app.post('/seen', express.json({ limit: '1kb' }), async (req, res) => {
   res.sendStatus(204)
 })
 
+// A client's own page: their work, what they think of it, and the finished files.
+const theirs = async (req: Request, res: Response) => {
+  const c = await clients.byCode(String(req.params.code))
+  res.set('Cache-Control', 'no-store')
+  if (c && !c.closed) return c
+  const settings = await store.getSettings()
+  if (req.method === 'GET') res.status(c ? 410 : 404).send(c ? closed(settings) : missing(settings))
+  else res.status(410).json({ error: 'This page has closed.' })
+  return null
+}
+app.get('/client/:code', async (req, res) => {
+  const c = await theirs(req, res)
+  if (c) res.send(clientPage(c, await store.getSettings(), base(req), assets))
+})
+app.post('/client/:code/seen', async (req, res) => {
+  if (!signedIn(req) && await store.countTry(visitor(req, 'seen')) <= 60) await clients.seen(String(req.params.code))
+  res.sendStatus(204)
+})
+app.post('/client/:code/pictures/:id', express.json({ limit: '10kb' }), async (req, res) => {
+  const c = await theirs(req, res)
+  if (!c) return
+  if (await store.countTry(visitor(req, 'answer')) > 400) { res.status(429).json({ error: 'That is a lot at once. Try again in 15 minutes.' }); return }
+  const status = req.body?.status, note = status === 'change' ? text(req.body?.note, 600) : ''
+  if (!['new', 'approved', 'change'].includes(status)) throw new BadImage('That answer could not be read.')
+  if (status === 'change' && !note) throw new BadImage('Write what should change.')
+  if (!await clients.answer(c.id, whole(req.params.id), status, note)) throw new BadImage('This picture has moved on. Load the page again.')
+  res.json({ ok: true })
+})
+app.get('/client/:code/pictures/:id', async (req, res) => {
+  const c = await theirs(req, res)
+  if (!c) return
+  const r = c.jobs.filter(j => j.stage === 'final').flatMap(j => j.results).find(r => r.id === whole(req.params.id))
+  if (!r) { res.status(404).send(missing(await store.getSettings())); return }
+  res.redirect(cloud.downloadUrl(r.key, r.format))
+})
+app.get('/client/:code/jobs/:id/:part', async (req, res) => {
+  const c = await theirs(req, res)
+  if (!c) return
+  const j = c.jobs.find(j => j.id === whole(req.params.id) && j.stage === 'final'), all = clients.parts(j?.results ?? []), part = all[whole(req.params.part) - 1]
+  if (!part) { res.status(404).send(missing(await store.getSettings())); return }
+  res.redirect(cloud.zipUrl(`${c.name} ${j!.title}${all.length > 1 ? ` ${req.params.part} of ${all.length}` : ''}`, part.map(r => r.key)))
+})
+
 // Signing in
 const digest = (s: string) => createHash('sha256').update(s).digest()
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b))
@@ -164,11 +209,11 @@ api.use((req, res, next) => { if (signedIn(req)) next(); else res.status(401).js
 
 // Admin
 async function state() {
-  const [models, products, posts, settings, sent, links] = await Promise.all([store.allModels(), store.allProducts(), store.allPosts(), store.getSettings(), store.allEnquiries(), store.allLinks()])
+  const [models, products, posts, settings, sent, links, work] = await Promise.all([store.allModels(), store.allProducts(), store.allPosts(), store.getSettings(), store.allEnquiries(), store.allLinks(), clients.all()])
   const enquiries = sent.map(e => ({ ...e, files: e.files.map(f => cloud.originalUrl(f.key, f.format)) }))
-  return { models, products, posts, settings, enquiries, links, media: cloud.MEDIA, cloud: cloud.NAME }
+  const customers = work.map(c => ({ ...c, jobs: c.jobs.map(j => ({ ...j, results: j.results.map(r => ({ ...r, small: cloud.cleanUrl(r.key, 700), full: cloud.originalUrl(r.key, r.format) })) })) }))
+  return { models, products, posts, settings, enquiries, links, clients: customers, media: cloud.MEDIA, cloud: cloud.NAME }
 }
-const whole = (v: unknown) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0 }
 const model = async (req: Request) => {
   const m = await store.getModel(whole(req.params.id))
   if (!m) throw new BadImage('That model no longer exists.')
@@ -191,15 +236,21 @@ api.post('/uploads', async (req, res) => {
   await store.expect(keys)
   res.json({ tickets: keys.map(cloud.ticket) })
 })
+type Arrived = store.NewImage & { edge: string; bytes: number }
+/** Makes the web sizes. A client's finished picture is public only with the preview mark on it; its clean copies are private. */
+async function dress(key: string, file: Buffer, client = false): Promise<Arrived> {
+  const { image, files } = await prepare(file)
+  if (client) await Promise.all([...files.map(f => cloud.put(key, f.size, f.data, 'private')), ...(await mark(files[0]!.data)).map(f => cloud.put(key, f.size, f.data))])
+  else await Promise.all(files.map(f => cloud.put(key, f.size, f.data)))
+  return { key, ...image, bytes: file.length }
+}
 /** Prepares an image that has arrived on Cloudinary and hands it over. If anything fails, it is cleared from there. */
-async function receive(body: any, use: (i: store.NewImage & { edge: string }) => Promise<unknown>) {
+async function receive(body: any, use: (i: Arrived) => Promise<unknown>, client = false) {
   const key = text(body?.key, 40), format = text(body?.format, 5)
   if (!/^[a-z]+$/.test(format)) throw new BadImage('This is not an image this site can read. Use PNG, WebP or JPG.')
   if (!await store.expected(key)) throw new BadImage('This upload took too long. Add the image again.')
   try {
-    const { image, files } = await prepare(await cloud.fetchOriginal(key, format))
-    await Promise.all(files.map(f => cloud.put(key, f.size, f.data)))
-    await use({ key, ...image })
+    await use(await dress(key, await cloud.fetchOriginal(key, format), client))
   } catch (e) {
     await store.discard(key)
     await cloud.sweep()
@@ -331,6 +382,78 @@ api.post('/links', async (req, res) => {
   res.json({ ...await state(), code })
 })
 api.delete('/links/:id', async (req, res) => { await store.deleteLink(whole(req.params.id)); res.json(await state()) })
+// Clients and the work made for them
+const found = <T>(x: T | null | undefined, what: string) => { if (!x) throw new BadImage(`That ${what} no longer exists.`); return x }
+const jobOf = async (req: Request) => { const id = whole(req.params.id), c = found(await clients.byJob(id), 'job'); return c.jobs.find(j => j.id === id)! }
+const resultOf = async (req: Request) => { const id = whole(req.params.id), c = found(await clients.byResult(id), 'picture'); return c.jobs.flatMap(j => j.results).find(r => r.id === id)! }
+api.post('/clients', async (req, res) => {
+  const e = req.body?.enquiry ? found(await store.getEnquiry(whole(req.body.enquiry)), 'enquiry') : null, name = e?.brand ?? text(req.body?.name, 60)
+  if (!name) throw new BadImage('Type the client’s name first.')
+  const added = await clients.add(name, e?.contact, e?.id), job = await clients.addJob(added, 'First job')
+  // What they sent is copied, so the enquiry can be deleted later without touching the job.
+  const problems: string[] = []
+  for (const [n, f] of (e?.files ?? []).entries()) {
+    const key = randomBytes(9).toString('hex')
+    try {
+      await store.expect([key])
+      await clients.addItem(job, `Product ${n + 1}`, await dress(key, await cloud.fetchOriginal(f.key, f.format)))
+    } catch (err) { console.error(err); await store.discard(key); problems.push(`Picture ${n + 1} could not be copied.`) }
+  }
+  res.json({ ...await state(), added, problems })
+})
+api.patch('/clients/:id', async (req, res) => {
+  const c = found(await clients.byId(whole(req.params.id)), 'client'), b = req.body ?? {}, patch: Parameters<typeof clients.update>[1] = {}
+  if ('name' in b) { patch.name = text(b.name, 60); if (!patch.name) throw new BadImage('A client needs a name.') }
+  if ('contact' in b) patch.contact = text(b.contact, 80)
+  if ('days' in b) patch.days = b.days === null ? null : Math.min(Math.max(0, Math.round(Number(b.days) || 0)), 3650)
+  await clients.update(c.id, patch)
+  res.json(await state())
+})
+api.post('/clients/:id/jobs', async (req, res) => {
+  const c = found(await clients.byId(whole(req.params.id)), 'client')
+  await clients.addJob(c.id, text(req.body?.title, 60) || `Job ${c.jobs.length + 1}`)
+  res.json(await state())
+})
+api.patch('/jobs/:id', async (req, res) => {
+  const j = await jobOf(req), b = req.body ?? {}, patch: Parameters<typeof clients.updateJob>[1] = {}
+  if ('title' in b) { patch.title = text(b.title, 60); if (!patch.title) throw new BadImage('A job needs a name.') }
+  if ('stage' in b) {
+    if (!clients.STAGES.includes(b.stage)) throw new BadImage('That stage could not be read.')
+    if (b.stage !== 'making' && !j.results.length) throw new BadImage('Add the finished pictures first.')
+    patch.stage = b.stage
+  }
+  await clients.updateJob(j.id, patch)
+  res.json(await state())
+})
+const fileName = (req: Request) => text(req.body?.name, 60) || 'Picture'
+api.post('/jobs/:id/items', async (req, res) => {
+  const j = await jobOf(req)
+  if (!await store.placed(text(req.body?.key, 40))) await receive(req.body, i => clients.addItem(j.id, fileName(req), i))
+  res.json({ ok: true })
+})
+api.post('/jobs/:id/results', async (req, res) => {
+  const j = await jobOf(req), name = fileName(req), item = j.items.find(i => i.id === whole(req.body?.item))?.id ?? clients.match(name, j.items)
+  if (!await store.placed(text(req.body?.key, 40))) await receive(req.body, i => clients.addResult(j.id, item, name, text(req.body?.format, 5), i), true)
+  res.json({ ok: true })
+})
+api.put('/results/:id/file', async (req, res) => {
+  const r = await resultOf(req)
+  if (!await store.placed(text(req.body?.key, 40))) await receive(req.body, i => clients.replaceResult(r, text(req.body?.format, 5), i), true)
+  await cloud.sweep()
+  res.json({ ok: true })
+})
+api.patch('/results/:id', async (req, res) => { await clients.setItem((await resultOf(req)).id, whole(req.body?.item) || null); res.json(await state()) })
+api.patch('/items/:id', async (req, res) => {
+  const name = text(req.body?.name, 60)
+  if (!name) throw new BadImage('A flat lay needs a name.')
+  await clients.nameItem(whole(req.params.id), name)
+  res.json(await state())
+})
+for (const what of ['client', 'job', 'item', 'result'] as const) api.delete(`/${what}s/:id`, async (req, res) => {
+  await clients.remove(what, whole(req.params.id))
+  await cloud.sweep()
+  res.json(await state())
+})
 api.put('/settings', async (req, res) => {
   for (const k of store.SETTING_KEYS) if (k in (req.body ?? {})) {
     const value = text(req.body[k], 160)

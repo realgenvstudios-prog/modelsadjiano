@@ -1,10 +1,11 @@
 import type { Link, Model, onSale, Post, Settings } from './store.ts'
-import { HOST, MEDIA } from './cloud.ts'
+import { parts, type Client } from './clients.ts'
+import { cleanUrl, HOST, MEDIA } from './cloud.ts'
 
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 
-export function contactLink(s: Settings, model?: string) {
-  const text = model ? `Hi, I'd like to know more about ${model}.` : `Hi, I'd like to know more about your models.`
+export function contactLink(s: Settings, model?: string, own?: string) {
+  const text = own ?? (model ? `Hi, I'd like to know more about ${model}.` : `Hi, I'd like to know more about your models.`)
   const digits = s.whatsapp.replace(/\D/g, '')
   if (digits) return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
   if (s.email) return `mailto:${encodeURIComponent(s.email).replace('%40', '@')}?subject=${encodeURIComponent(model ?? s.siteName)}&body=${encodeURIComponent(text)}`
@@ -142,6 +143,28 @@ export const missing = (s: Settings) => page({
   title: `Not here | ${s.siteName}`, description: s.tagline, url: '/', image: '/og/home.jpg',
   body: '<main style="padding:38vh 20px;text-align:center;font-size:28px">Nobody is standing here.<br><a href="/" style="display:inline-block;padding:6px 0">See the models</a></main>',
 })
+
+export const closed = (s: Settings) => {
+  const contact = contactLink(s, undefined, 'Hi, the page with my pictures has closed. Can you open it again?')
+  return page({ title: `Closed | ${s.siteName}`, description: s.tagline, url: '/', image: '/og/home.jpg',
+    body: `<main style="padding:38vh 20px;text-align:center;font-size:28px">This page has closed.<br>${contact ? `<a href="${esc(contact)}" style="display:inline-block;padding:6px 0">Ask us to open it again</a>` : 'Ask us to open it again.'}</main>` })
+}
+
+/** A client's own page. Until a job is final, only marked copies are ever named here. */
+export function client(c: Client, s: Settings, base: string, assets: Assets) {
+  const jobs = c.jobs.filter(j => j.items.length || j.results.length || c.jobs.length === 1).map(j => {
+    const final = j.stage === 'final', done = j.stage === 'making' ? [] : j.results
+    const url = (key: string, size: number) => final ? cleanUrl(key, size) : `${MEDIA}${key}-${size}.webp`
+    return { id: j.id, title: j.title, stage: j.stage, packs: final ? parts(done).map(p => p.length) : [],
+      items: j.items.map(i => ({ id: i.id, name: i.name, cutout: i.cutout, edge: i.edge, small: `${MEDIA}${i.key}-700.webp`, big: `${MEDIA}${i.key}-1800.webp` })),
+      results: done.map(r => ({ id: r.id, item: r.item, name: r.name, cutout: r.cutout, cx: r.cx, edge: r.edge, status: r.status, note: r.note, small: url(r.key, 700), big: url(r.key, 1800) })) }
+  })
+  return page({
+    kind: 'shop', title: `${c.name} | ${s.siteName}`, description: `Pictures made for ${c.name}.`, url: `${base}/client/${c.code}`, image: `${base}/og/home.jpg`,
+    ...app({ page: 'client', site: { name: s.siteName, contact: contactLink(s, undefined, `Hi, this is ${c.name}, about my pictures.`) }, code: c.code, name: c.name, jobs }, assets, true),
+    plain: `<h1>${esc(c.name)}</h1><p>Turn on JavaScript to see your pictures.</p>`,
+  }).replace('<link rel="canonical"', '<meta name="robots" content="noindex">\n<link rel="canonical"')
+}
 
 /** What people may and may not do with the pictures. */
 export function terms(s: Settings, base: string) {

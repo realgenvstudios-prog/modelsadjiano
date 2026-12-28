@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { query } from './db.ts'
 
 // Supabase publishes the "public" schema through its own web API. This one stays private to the server.
-const S = /^[a-z_]+$/.exec(process.env.DB_SCHEMA || 'site')?.[0] ?? 'site'
+export const S = /^[a-z_]+$/.exec(process.env.DB_SCHEMA || 'site')?.[0] ?? 'site'
 
 /** Creates whatever is missing. Safe to run again. */
 export async function setup() {
@@ -49,6 +49,7 @@ export async function setup() {
       key TEXT PRIMARY KEY, seq INTEGER GENERATED ALWAYS AS IDENTITY (START WITH 100000), due TIMESTAMPTZ NOT NULL DEFAULT now())`,
     `CREATE TABLE IF NOT EXISTS ${S}.tries (who TEXT PRIMARY KEY, count INTEGER NOT NULL, until TIMESTAMPTZ NOT NULL)`,
     ...['models', 'images', 'products', 'looks', 'posts', 'enquiries', 'links', 'settings', 'loose', 'tries'].map(t => `ALTER TABLE ${S}.${t} ENABLE ROW LEVEL SECURITY`),
+    ...(await import('./clients.ts')).TABLES,
   ]) await query(text)
 }
 
@@ -225,9 +226,12 @@ export type Link = { id: number; code: string; brand: string; at: string; opens:
 export const allLinks = (): Promise<Link[]> => query(`SELECT * FROM ${S}.links ORDER BY id DESC`)
 export const getLink = async (code: string): Promise<Link | null> => (await query(`SELECT * FROM ${S}.links WHERE code = $1`, [code]))[0] ?? null
 /** The brand is in the address so it looks meant for them; the rest stops anyone guessing it. */
-export async function addLink(brand: string): Promise<Link> {
+export function slugCode(brand: string, letters: number) {
   const name = brand.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  const code = [name, [...randomBytes(6)].map(b => 'abcdefghjkmnpqrstuvwxyz234567899'[b % 32]).join('')].filter(Boolean).join('-')
+  return [name, [...randomBytes(letters)].map(b => 'abcdefghjkmnpqrstuvwxyz234567899'[b % 32]).join('')].filter(Boolean).join('-')
+}
+export async function addLink(brand: string): Promise<Link> {
+  const code = slugCode(brand, 6)
   return (await query(`INSERT INTO ${S}.links (code, brand) VALUES ($1, $2) RETURNING *`, [code, brand]))[0]
 }
 export const deleteLink = async (id: number) => { await query(`DELETE FROM ${S}.links WHERE id = $1`, [id]) }
@@ -235,6 +239,7 @@ export const deleteLink = async (id: number) => { await query(`DELETE FROM ${S}.
 export async function seeLink(code: string, page: string, first: boolean) {
   await query(`UPDATE ${S}.links SET opens = opens + $3::int, last = now(), pages = CASE WHEN $2 = ANY(pages) THEN pages ELSE pages || $2 END WHERE code = $1`, [code, page, first ? 1 : 0])
 }
+export const getEnquiry = async (id: number): Promise<Enquiry | null> => (await allEnquiries()).find(e => e.id === id) ?? null
 export const allEnquiries = async (): Promise<Enquiry[]> =>
   (await query(`SELECT * FROM ${S}.enquiries ORDER BY done, id DESC LIMIT 500`)).map(r => ({ ...r, models: JSON.parse(r.models), liked: JSON.parse(r.liked), files: JSON.parse(r.files) }))
 export const markEnquiry = async (id: number, done: boolean) => { await query(`UPDATE ${S}.enquiries SET done = $2 WHERE id = $1`, [id, done]) }
@@ -243,9 +248,10 @@ export async function deleteEnquiry(id: number) {
     INSERT INTO ${S}.loose (key) SELECT f->>'key' FROM gone, json_array_elements(gone.files::json) f ON CONFLICT DO NOTHING`, [id])
 }
 
-/** The model, product or post that already has an image, for when a browser asks twice because the first answer got lost. */
+/** The model, product, post or client picture that already has an image, for when a browser asks twice because the first answer got lost. */
 export const placed = async (key: string): Promise<number> =>
-  (await query(`SELECT model_id AS id FROM ${S}.images WHERE key = $1 UNION ALL SELECT id FROM ${S}.products WHERE key = $1 UNION ALL SELECT id FROM ${S}.posts WHERE key = $1`, [key]))[0]?.id ?? 0
+  (await query(`SELECT model_id AS id FROM ${S}.images WHERE key = $1 UNION ALL SELECT id FROM ${S}.products WHERE key = $1 UNION ALL SELECT id FROM ${S}.posts WHERE key = $1
+    UNION ALL SELECT id FROM ${S}.job_items WHERE key = $1 UNION ALL SELECT id FROM ${S}.job_results WHERE key = $1`, [key]))[0]?.id ?? 0
 export const discard = async (key: string) => { await query(`UPDATE ${S}.loose SET due = now() WHERE key = $1`, [key]) }
 export const dueImages = async (): Promise<string[]> =>
   (await query(`SELECT key FROM ${S}.loose WHERE due <= now() ORDER BY due LIMIT 50`)).map(r => r.key)

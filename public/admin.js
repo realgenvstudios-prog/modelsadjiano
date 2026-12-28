@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id)
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
-let state = { models: [], products: [], posts: [], links: [], enquiries: [], settings: {} }
+let state = { models: [], products: [], posts: [], links: [], enquiries: [], clients: [], settings: {} }
 let current = null
 
 function say(text, bad = false) {
@@ -119,7 +119,7 @@ ${m.images.some(i => !i.cutout) ? '<p class="warn">An image here has no transpar
     li.querySelector('[data-swap]').onclick = () => place(id, KINDS[kind].other)
   }
 }
-const render = () => { list(); editor(); productList(); productEditor(); postList(); linkList(); enquiryList() }
+const render = () => { list(); editor(); productList(); productEditor(); postList(); linkList(); enquiryList(); clientList(); clientEditor() }
 
 function sure(question, yes = 'Delete') {
   $('question').textContent = question
@@ -172,6 +172,7 @@ async function each(items, job, limit = 4) {
   const queue = [...items]
   await Promise.all(Array.from({ length: limit }, async () => { while (queue.length) await job(queue.shift()) }))
 }
+const fileTitle = f => f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
 const BIGGEST = 10 * 1024 * 1024
 /** Sends the original straight to Cloudinary, where only the server can read it. */
 async function toCloud(file, ticket) {
@@ -198,11 +199,20 @@ async function send(files, groups) {
   try {
     step()
     const { tickets } = await steady('POST', '/uploads', { count: files.length })
-    if (groups === 'products') {
+    if (groups.to) {
+      const { to, item } = groups
       await each(files.keys(), i => attempt(i, async () => {
         const format = await toCloud(files[i], tickets[i])
         done++
-        const r = await steady('POST', '/products', { key: tickets[i].key, format, name: files[i].name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() })
+        await steady('POST', to, { key: tickets[i].key, format, item, name: fileTitle(files[i]) })
+        added++
+      }))
+      groups = []
+    } else if (groups === 'products') {
+      await each(files.keys(), i => attempt(i, async () => {
+        const format = await toCloud(files[i], tickets[i])
+        done++
+        const r = await steady('POST', '/products', { key: tickets[i].key, format, name: fileTitle(files[i]) })
         added++
         first.push(r.added)
       }))
@@ -230,7 +240,7 @@ async function send(files, groups) {
   } catch (e) { problems.push(e.message) }
   sending = false
   await api('GET', '/state').catch(() => {})
-  if (tab === 'posts') {} else if (tab === 'products') { if (first.length) product = state.products.find(p => first.includes(p.id))?.id ?? product }
+  if (tab === 'posts' || tab === 'clients') {} else if (tab === 'products') { if (first.length) product = state.products.find(p => first.includes(p.id))?.id ?? product }
   else if (first.length && !groups.some(g => g.id === current)) current = first[0]
   if (problems.length) say(`${added ? `Added ${count(added, 'image')}. ` : ''}${problems.join(' ')}`, true)
   else say(`Added ${count(added, 'image')}`)
@@ -352,8 +362,9 @@ $('link-list').onclick = async e => {
 }
 function openTab(name) {
   tab = name
-  for (const t of ['models', 'products', 'posts', 'links', 'enquiries']) { $(t).hidden = t !== name; $('tab-' + t).setAttribute('aria-pressed', t === name) }
-  if (name === 'enquiries' || name === 'links') refresh()
+  for (const t of ['models', 'products', 'posts', 'links', 'enquiries', 'clients']) { $(t).hidden = t !== name; $('tab-' + t).setAttribute('aria-pressed', t === name) }
+  if (name === 'enquiries' || name === 'links' || name === 'clients') refresh()
+  if (name === 'clients') { client ??= state.clients[0]?.id ?? null; clientList(); clientEditor() }
   if (name === 'posts') postList()
   if (name === 'products') { product ??= state.products[0]?.id ?? null; productList(); productEditor() }
 }
@@ -362,6 +373,7 @@ $('tab-products').onclick = () => openTab('products')
 $('tab-posts').onclick = () => openTab('posts')
 $('tab-links').onclick = () => openTab('links')
 $('tab-enquiries').onclick = () => openTab('enquiries')
+$('tab-clients').onclick = () => openTab('clients')
 
 // Enquiries: what visitors sent from the site.
 /** Opens a reply in WhatsApp, email or the phone, depending on what they left. */
@@ -382,16 +394,124 @@ function enquiryList() {
     return `<article data-enquiry="${e.id}" class="${e.done ? 'done' : ''}"><div class="who"><h2>${esc(e.brand)}</h2><p>${esc(e.contact)}</p><p>${esc(new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</p></div>
 <div class="what">${via(e)}${e.models.length ? `<p><b>Models:</b> ${esc(e.models.join(', '))}</p>` : '<p>No model chosen</p>'}${e.liked.length ? `<p><b>Liked:</b> ${esc(e.liked.join(', '))}</p>` : ''}${e.message ? `<p class="said">${esc(e.message)}</p>` : ''}
 ${e.files.length ? `<div class="sent">${e.files.map((url, n) => `<a href="${esc(url)}" target="_blank" rel="noopener" title="Open picture ${n + 1}"><img src="${esc(url)}" alt="Product picture ${n + 1}" loading="lazy"></a>`).join('')}</div>` : '<p>No pictures sent</p>'}
-<div class="row"><a class="solid" href="${esc(reply.href)}" target="_blank" rel="noopener">${reply.label}</a><button data-done>${e.done ? 'Move back to new' : 'Mark as done'}</button><button class="danger" data-delete>Delete</button></div></div></article>`
+<div class="row"><a class="solid" href="${esc(reply.href)}" target="_blank" rel="noopener">${reply.label}</a><button data-client>${state.clients.some(c => c.enquiry === e.id) ? 'Open client' : 'Make a client'}</button><button data-done>${e.done ? 'Move back to new' : 'Mark as done'}</button><button class="danger" data-delete>Delete</button></div></div></article>`
   }).join('') || '<p class="none">Nothing yet. When someone presses “Send your product” or “Use this model” on your site, it lands here.</p>'
 }
 $('enquiries').onclick = async e => {
   const id = +e.target.closest('[data-enquiry]')?.dataset.enquiry, it = state.enquiries.find(x => x.id === id)
   if (!it) return
-  if (e.target.closest('[data-done]')) await run(() => api('PATCH', `/enquiries/${id}`, { done: !it.done }), it.done ? 'Moved back' : 'Marked as done')
+  if (e.target.closest('[data-client]')) {
+    client = state.clients.find(c => c.enquiry === id)?.id ?? null
+    if (!client) {
+      e.target.disabled = true
+      say(it.files.length ? 'Copying their pictures' : 'Saving')
+      const r = await api('POST', '/clients', { enquiry: id }).catch(err => { say(err.message, true) })
+      if (r) { client = r.added; say(r.problems.join(' ') || 'Client added', r.problems.length > 0) }
+    }
+    if (client) openTab('clients')
+  } else if (e.target.closest('[data-done]')) await run(() => api('PATCH', `/enquiries/${id}`, { done: !it.done }), it.done ? 'Moved back' : 'Marked as done')
   else if (e.target.closest('[data-delete]') && await sure(`Delete the enquiry from ${it.brand}, with its pictures? This can't be undone.`)) await run(() => api('DELETE', `/enquiries/${id}`), 'Deleted')
   else return
   enquiryList()
+}
+// Clients: their jobs, the flat lays they sent, and the pictures made from them.
+let client = null
+const STAGE = { making: 'Working on it', preview: 'Preview', final: 'Final' }
+const STAGE_SAYS = {
+  making: 'They see their flat lays and that you are working on them. Finished pictures stay hidden.',
+  preview: 'They see smaller pictures marked “Preview”, and can approve each one or ask for a change. No downloads.',
+  final: 'They see clean pictures and can download the originals.',
+}
+const pageOf = c => `${location.origin}/client/${c.code}`
+const asked = c => c.jobs.reduce((n, j) => n + (j.stage === 'preview' ? j.results.filter(r => r.status === 'change').length : 0), 0)
+const standing = j => {
+  const n = j.results.length, ok = j.results.filter(r => r.status === 'approved').length, change = j.results.filter(r => r.status === 'change').length
+  return !n ? 'No finished pictures yet' : j.stage === 'preview' ? ok === n ? `All ${n} approved` : `${ok} of ${n} approved${change ? `, ${count(change, 'change')} asked` : ''}` : count(n, 'finished picture')
+}
+function clientList() {
+  const waiting = state.clients.reduce((n, c) => n + asked(c), 0)
+  $('tab-clients').textContent = waiting ? `Clients (${waiting})` : 'Clients'
+  $('client-list').innerHTML = state.clients.map(c => `<li data-id="${c.id}" class="${c.id === client ? 'now' : ''}"><button class="open" ${c.id === client ? 'aria-current="true"' : ''}><span><b>${esc(c.name)}</b><small>${c.closed ? 'Page closed' : c.jobs[0] ? `${STAGE[c.jobs[0].stage]}. ${standing(c.jobs[0])}` : 'No jobs yet'}</small></span></button></li>`).join('')
+}
+/** The message that goes with the link, depending on how far the newest job is. */
+function news(c) {
+  const stage = c.jobs[0]?.stage ?? 'making', text = `Hi ${c.name}, ${stage === 'final' ? 'your pictures are ready to download' : stage === 'preview' ? 'your pictures are ready to check' : 'you can follow your pictures here'}: ${pageOf(c)}`
+  if (c.contact.includes('@')) return { label: 'Send by email', href: `mailto:${encodeURIComponent(c.contact).replace('%40', '@')}?subject=${encodeURIComponent('Your pictures')}&body=${encodeURIComponent(text)}` }
+  const digits = c.contact.replace(/\D/g, '').replace(/^00/, '')
+  // Without a country code WhatsApp can't find them, so it asks who to send it to.
+  return { label: 'Send on WhatsApp', href: `https://wa.me/${digits && !digits.startsWith('0') ? digits : ''}?text=${encodeURIComponent(text)}` }
+}
+const adder = (to, text, kind = '', item = '') => `<label class="pick ${kind}" data-send data-to="${to}" data-item="${item}"><input type="file" accept="image/png,image/webp,image/jpeg" multiple>${text}</label>`
+const finished = (r, j) => `<li data-result="${r.id}"><a class="shot-link" href="${esc(r.full)}" target="_blank" rel="noopener" title="Open the original"><img loading="lazy" src="${esc(r.small)}" alt="${esc(r.name)}"></a>
+<p class="tag-${r.status}">${r.status === 'approved' ? 'Approved' : r.status === 'change' ? 'Change asked' : j.stage === 'preview' ? 'Not checked yet' : ''}</p>${r.note ? `<p class="said">${esc(r.note)}</p>` : ''}
+<div class="shot-actions"><label class="swap"><input type="file" data-swap accept="image/png,image/webp,image/jpeg">Replace</label>${j.items.length ? `<select data-match aria-label="Flat lay for ${esc(r.name)}"><option value="">No flat lay</option>${j.items.map(i => `<option value="${i.id}" ${i.id === r.item ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>` : ''}<button class="danger" data-remove="results">Delete</button></div></li>`
+function clientEditor() {
+  const c = state.clients.find(x => x.id === client), box = $('client-editor')
+  if (!c) { box.innerHTML = `<p class="none">${state.clients.length ? 'Choose a client.' : 'Add a client, or press “Make a client” on an enquiry. They get a private page to check and download their pictures.'}</p>`; return }
+  const send = news(c), local = /^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)
+  box.innerHTML = `<div class="client-top"><div class="row"><button class="solid" id="c-copy">Copy their link</button><a href="${esc(send.href)}" target="_blank" rel="noopener">${send.label}</a><a href="${esc(pageOf(c))}" target="_blank">Open their page</a></div>
+<p class="hint">${c.closed ? 'Their page is closed.' : c.last ? `Opened ${c.opens > 1 ? `${c.opens} times` : 'once'}, last ${esc(when(c.last))}.` : 'Not opened yet.'}${!c.closed && c.closes ? ` Closes ${esc(when(c.closes))}.` : ''}</p>
+${local ? '<p class="warn">You are on your own computer, so this link won’t open for anyone else. Copy it from the admin on your live site.</p>' : ''}</div>
+<div class="pair three"><label>Name<input id="c-name" maxlength="60" value="${esc(c.name)}"></label><label>WhatsApp or email<input id="c-contact" maxlength="80" placeholder="+233 24 000 0000" value="${esc(c.contact)}"></label>
+<label>Their page<select id="c-days"><option value="">${c.closes ? 'Change when it closes' : 'Stays open'}</option>${c.closes ? '<option value="open">Keep it open</option>' : ''}<option value="30">Close in 30 days</option><option value="60">Close in 60 days</option><option value="0">Close it now</option></select></label></div>
+<div class="row jobs-top"><h2>Jobs</h2><button id="c-job">New job</button></div>
+${c.jobs.map(j => { const loose = j.results.filter(r => r.item === null || !j.items.some(i => i.id === r.item)); return `<section class="job" data-job="${j.id}">
+<label>Job name<input data-title maxlength="60" value="${esc(j.title)}"></label>
+<div class="stages" role="group" aria-label="Stage">${Object.entries(STAGE).map(([k, v]) => `<button data-stage="${k}" aria-pressed="${k === j.stage}">${v}</button>`).join('')}</div>
+<p class="hint">${STAGE_SAYS[j.stage]} <b>${standing(j)}.</b></p>
+<div class="row">${adder(`/jobs/${j.id}/items`, 'Add flat lays')}${adder(`/jobs/${j.id}/results`, 'Add finished pictures')}</div>
+<p class="hint">Finished pictures named after a flat lay, such as “Red dress 2”, go beside it. You can move the others yourself.</p>
+${j.items.map(i => `<div class="match" data-item="${i.id}" data-send data-to="/jobs/${j.id}/results"><div class="was"><img loading="lazy" src="${state.media}${i.key}-700.webp" alt=""><input data-name aria-label="Flat lay name" maxlength="60" value="${esc(i.name)}"><button class="danger" data-remove="items">Delete</button></div>
+<ul>${j.results.filter(r => r.item === i.id).map(r => finished(r, j)).join('')}<li class="more">${adder(`/jobs/${j.id}/results`, 'Add', '', i.id)}</li></ul></div>`).join('')}
+${loose.length ? `<div class="match"><div class="was"><p>${j.items.length ? 'Not matched to a flat lay' : 'Finished pictures'}</p></div><ul>${loose.map(r => finished(r, j)).join('')}</ul></div>` : ''}
+<div><button class="danger" data-remove="jobs">Delete this job</button></div></section>` }).join('') || '<p class="hint">No jobs yet.</p>'}
+<div class="end"><button class="danger" id="c-delete">Delete ${esc(c.name)}</button></div>`
+  const change = async (fn, done) => { const y = scrollY; await run(fn, done); clientList(); clientEditor(); scrollTo(0, y) }
+  $('c-copy').onclick = async () => { try { await navigator.clipboard.writeText(pageOf(c)); say('Link copied') } catch { prompt('Copy this link', pageOf(c)) } }
+  for (const k of ['name', 'contact']) $('c-' + k).onchange = e => change(() => api('PATCH', `/clients/${c.id}`, { [k]: e.target.value }))
+  $('c-days').onchange = e => { const v = e.target.value; if (v !== '') change(() => api('PATCH', `/clients/${c.id}`, { days: v === 'open' ? null : +v })) }
+  $('c-job').onclick = () => change(() => api('POST', `/clients/${c.id}/jobs`, {}), 'Job added')
+  $('c-delete').onclick = async () => {
+    if (!await sure(`Delete ${c.name} with all their jobs and pictures? Their link stops working. This can't be undone.`)) return
+    if (await run(() => api('DELETE', `/clients/${c.id}`), 'Deleted')) client = state.clients[0]?.id ?? null
+    clientList(); clientEditor(); enquiryList()
+  }
+}
+function sendWork({ to, item }, files) { return send([...files].sort(byName), { to, item: +item || undefined }) }
+$('client-editor').onclick = async e => {
+  const b = e.target.closest('button'), job = +e.target.closest('[data-job]')?.dataset.job, redo = async (fn, done) => { const y = scrollY; await run(fn, done); clientList(); clientEditor(); scrollTo(0, y) }
+  if (!b || !job) return
+  const j = state.clients.flatMap(c => c.jobs).find(x => x.id === job)
+  if (b.dataset.stage && b.dataset.stage !== j.stage) {
+    const open = j.results.filter(r => r.status !== 'approved').length
+    if (b.dataset.stage === 'final' && !await sure(`Make this job final? They can then download every picture in full quality.${j.stage === 'preview' && open ? ` ${count(open, 'picture')} not approved yet.` : ''} Best done once they have paid.`, 'Make it final')) return
+    await redo(() => api('PATCH', `/jobs/${job}`, { stage: b.dataset.stage }), `Now: ${STAGE[b.dataset.stage]}`)
+  } else if (b.dataset.remove) {
+    const what = b.dataset.remove, id = what === 'jobs' ? job : what === 'items' ? +b.closest('[data-item]').dataset.item : +b.closest('[data-result]').dataset.result
+    if (await sure({ jobs: `Delete “${j.title}” and all its pictures?`, items: 'Delete this flat lay? The finished pictures stay.', results: 'Delete this finished picture?' }[what] + " This can't be undone.")) await redo(() => api('DELETE', `/${what}/${id}`), 'Deleted')
+  }
+}
+$('client-editor').onchange = async e => {
+  const t = e.target, job = t.closest('[data-job]')?.dataset.job
+  if (!job) return
+  const redo = async (fn, done) => { const y = scrollY; await run(fn, done); clientList(); clientEditor(); scrollTo(0, y) }
+  if (t.matches('[data-title]')) await redo(() => api('PATCH', `/jobs/${job}`, { title: t.value }))
+  else if (t.matches('[data-name]')) await redo(() => api('PATCH', `/items/${t.closest('[data-item]').dataset.item}`, { name: t.value }))
+  else if (t.matches('[data-match]')) await redo(() => api('PATCH', `/results/${t.closest('[data-result]').dataset.result}`, { item: t.value }))
+  else if (t.matches('[data-swap]') && t.files[0]) {
+    const file = t.files[0], id = t.closest('[data-result]').dataset.result
+    await redo(async () => {
+      const { tickets: [ticket] } = await api('POST', '/uploads', { count: 1 })
+      await api('PUT', `/results/${id}/file`, { key: ticket.key, format: await toCloud(file, ticket) })
+      await api('GET', '/state')
+    }, 'Picture replaced')
+  } else if (t.type === 'file' && t.files.length) await sendWork(t.closest('[data-send]').dataset, t.files)
+}
+$('client-list').onclick = e => { const id = +e.target.closest('li')?.dataset.id; if (id) { client = id; clientList(); clientEditor() } }
+$('new-client').onsubmit = async e => {
+  e.preventDefault()
+  const r = await run(() => api('POST', '/clients', { name: $('client-name').value }), 'Client added')
+  if (r) { client = r.added; $('client-name').value = ''; clientList(); clientEditor() }
 }
 /** Looks for new enquiries without touching what is being edited. */
 async function refresh() {
@@ -401,8 +521,13 @@ async function refresh() {
   const now = await res.json()
   state.enquiries = now.enquiries
   state.links = now.links
+  const same = JSON.stringify(state.clients) === JSON.stringify(now.clients)
+  state.clients = now.clients
   enquiryList()
   linkList()
+  clientList()
+  // Never redraws under someone's hands.
+  if (!same && !$('client-editor').contains(document.activeElement)) clientEditor()
 }
 setInterval(() => { if (!document.hidden) refresh() }, 60_000)
 
@@ -412,8 +537,8 @@ function target(e) {
   if (!m || !e.target.closest?.('#editor')) return null
   return over?.dataset.kind ?? (m.images.some(i => i.kind === 'pose') ? 'outfit' : 'pose')
 }
-const unmark = () => { for (const el of document.querySelectorAll('.drop.over,.shelf.over')) el.classList.remove('over') }
-const mark = e => { const kind = target(e); unmark(); (tab === 'products' ? $('flat-drop') : tab === 'posts' ? $('post-drop') : kind ? document.querySelector(`.shelf[data-kind=${kind}]`) : $('drop')).classList.add('over') }
+const unmark = () => { for (const el of document.querySelectorAll('.drop.over,.shelf.over,[data-send].over')) el.classList.remove('over') }
+const mark = e => { const kind = target(e); unmark(); if (tab === 'clients') { e.target.closest?.('[data-send]')?.classList.add('over'); return } (tab === 'products' ? $('flat-drop') : tab === 'posts' ? $('post-drop') : kind ? document.querySelector(`.shelf[data-kind=${kind}]`) : $('drop')).classList.add('over') }
 addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); mark(e) } })
 addEventListener('dragleave', e => { if (!e.relatedTarget) unmark() })
 addEventListener('drop', e => {
@@ -423,6 +548,7 @@ addEventListener('drop', e => {
   e.preventDefault()
   if ($('app').hidden || document.querySelector('dialog[open]')) return
   if (tab === 'enquiries' || tab === 'links') return
+  if (tab === 'clients') { const box = e.target.closest?.('[data-send]'); if (box) sendWork(box.dataset, e.dataTransfer.files); return }
   if (tab === 'posts') send([...e.dataTransfer.files].sort(byName), 'posts')
   else if (tab === 'products') send([...e.dataTransfer.files].sort(byName), 'products')
   else if (kind) sendTo(current, kind, e.dataTransfer.files)

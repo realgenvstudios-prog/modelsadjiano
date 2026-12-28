@@ -48,6 +48,22 @@ export async function prepare(file: Buffer): Promise<{ image: Omit<NewImage, 'ke
   return { image: { w: crop.width, h: crop.height, cutout, cx: cutout ? Math.round(box.head * 1000) / 1000 : .5, edge: cutout ? '' : await edgeColour(file) }, files }
 }
 
+// Drawn as lines, because the server it runs on has no fonts.
+const WORD = [['M0 10V0H4Q6 0 6 3T4 6H0', 6], ['M0 10V0H4Q6 0 6 3T4 6H0M3 6L6 10', 6], ['M6 0H0V10H6M0 5H5', 6], ['M0 0L3 10L6 0', 6], ['M0 0V10', 0], ['M6 0H0V10H6M0 5H5', 6], ['M0 0L2 10L4 3L6 10L8 0', 8]] as const
+/** Lays "PREVIEW" lightly across a picture, for work that isn't paid for yet. Smaller than the real one, too. */
+export async function mark(file: Buffer): Promise<{ size: number; data: Buffer }[]> {
+  const { data, info } = await open(file).resize({ height: 1200, withoutEnlargement: true }).toBuffer({ resolveWithObject: true }), { width: w, height: h } = info
+  let x = 0
+  const letters = WORD.map(([d, wide]) => { const at = x; x += wide + 3; return `<path transform="translate(${at})" d="${d}"/>` }).join(''), k = Math.max(w, h * .6) / 420
+  const line = (colour: string, thick: number, clear: number) => `<g fill="none" stroke="${colour}" stroke-width="${thick}" stroke-opacity="${clear}" stroke-linecap="round" stroke-linejoin="round">${letters}</g>`
+  const sheet = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><pattern id="p" width="${x * 2 + 100}" height="124" patternUnits="userSpaceOnUse" patternTransform="rotate(-28) scale(${k})">
+    <g transform="translate(20 20)">${line('#000', 2, .16)}${line('#fff', 1.1, .5)}</g><g transform="translate(${x + 70} 82)">${line('#000', 2, .16)}${line('#fff', 1.1, .5)}</g>
+    </pattern></defs><rect width="100%" height="100%" fill="url(#p)"/></svg>`)
+  // It stays on the figure, so a cut-out keeps its transparent surroundings.
+  const marked = await open(data).ensureAlpha().composite([{ input: sheet, blend: 'atop' }]).png().toBuffer()
+  return Promise.all([1200, 700].map(async size => ({ size: size === 700 ? 700 : 1800, data: await open(marked).resize({ height: size, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer() })))
+}
+
 /** Link preview: figures on the studio grey, 1200 x 630. */
 export async function preview(images: Image[], load: (key: string) => Promise<Buffer>) {
   const solo = images.length === 1

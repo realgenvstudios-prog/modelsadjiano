@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { Client } from './Client'
 import { Feed } from './Feed'
 import { Lookbook } from './Lookbook'
 import { Store } from './Store'
@@ -10,6 +11,7 @@ import './store.css'
 import './feed.css'
 import './lookbook.css'
 import './welcome.css'
+import './client.css'
 
 const data = JSON.parse(document.getElementById('data')!.textContent!)
 /** If something breaks, visitors get a way on instead of an empty page. */
@@ -34,5 +36,6 @@ const show = (page: ReactNode) => createRoot(document.getElementById('root')!).r
 if (data.page === 'store') show(<Store data={data} />)
 else if (data.page === 'feed') show(<Feed data={data} />)
 else if (data.page === 'lookbook') show(<Lookbook data={data} />)
+else if (data.page === 'client') show(<Client data={data} />)
 else if (data.page === 'welcome') show(<Welcome data={data} />)
 else if (data.models.length) show(<App data={data} />)

@@ -25,6 +25,8 @@ Needs Node 22.18 or newer. Run `npm run build` after changing anything in `web/`
 - `web/Feed.tsx` is the example social feed at `/feed`. Pictures added under Feed in the admin come first, then one post for each store product.
 - `web/Lookbook.tsx` is the example style book at `/lookbook`, with every store product as a numbered style.
 - `web/Welcome.tsx` is the page a private link opens (`/for/<code>`). Links are made under Links in the admin, which shows when they were opened.
+- `web/Client.tsx` is a client's own page (`/client/<code>`): their flat lays, the finished pictures to approve or send back, and the downloads. Clients and jobs are under Clients in the admin, and `src/clients.ts` keeps them.
+- `web/tell.tsx` holds the small hints on phones for which way a page moves.
 - `web/Enquiry.tsx` is the "Send your product" form. What people send lands under Enquiries in the admin.
 - `src/` is the server and `public/admin.*` the admin page.
 
@@ -36,6 +38,8 @@ Transparent PNG or WebP, one full-length figure, 1,800 px or taller. The site cr
 
 - `DATABASE_URL` is Supabase's transaction pooler address. Tables are in the `site` schema, which Supabase's public web API doesn't expose.
 - An upload goes from the browser straight to Cloudinary as a private original. The server then crops it, makes two sizes (700 and 1,800 px tall) and gives it to its model.
+- A client's finished picture is public only as a smaller copy marked “Preview”. The clean copies and the original are private, and their signed addresses are only given out once the job is final.
+- “Download all” is a ZIP that Cloudinary packs, at most 100 MB each, so big jobs come in parts.
 - The `loose` table lists images no model uses: uploads on their way in, and deleted ones. `cloud.sweep()` removes them from Cloudinary.
 - Cloudinary's free plan takes files up to 10 MB.
 

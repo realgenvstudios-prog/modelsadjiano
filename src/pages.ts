@@ -1,4 +1,4 @@
-import type { Link, Model, onSale, Post, Settings } from './store.ts'
+import { arranged, WORDS, type Link, type Model, type onSale, type Post, type Settings, type Words } from './store.ts'
 import { parts, type Client } from './clients.ts'
 import { cleanUrl, HOST, MEDIA } from './cloud.ts'
 
@@ -14,7 +14,10 @@ export function contactLink(s: Settings, model?: string, own?: string) {
 }
 
 /** What visitors may see. */
-export type Site = { models: Model[]; products: ReturnType<typeof onSale>; posts: Post[]; settings: Settings }
+type Goods = ReturnType<typeof onSale>
+/** `products` are the store's. The feed and the lookbook have their own choice and order. */
+export type Site = { models: Model[]; products: Goods; feed?: Goods; book?: Goods; posts: Post[]; settings: Settings; words?: Words; order?: string[] }
+const siteOf = (s: Settings, words = WORDS) => ({ name: s.siteName, contact: contactLink(s), words })
 
 type Page = { kind?: string; title: string; description: string; url: string; image: string; head?: string; body: string; plain?: string }
 const page = (p: Page) => `<!doctype html>
@@ -47,9 +50,9 @@ ${p.plain ? `<noscript>${p.plain}</noscript>` : ''}
 export type Assets = { js: string; css: string[] }
 
 /** The page the React app starts in, with everything it needs and a plain version for when scripts are off. */
-function shell({ models, products, posts, settings: s }: Site, assets: Assets, open: Model | null, p: Omit<Page, 'head' | 'body' | 'plain'>) {
+function shell({ models, products, feed = products, book = products, posts, settings: s }: Site, assets: Assets, open: Model | null, p: Omit<Page, 'head' | 'body' | 'plain'>) {
   const data = {
-    site: { name: s.siteName, tagline: s.tagline, contact: contactLink(s), store: products.length > 0, feed: products.length + posts.length > 0 }, open: open?.slug ?? null,
+    site: { name: s.siteName, tagline: s.tagline, contact: contactLink(s), store: products.length > 0, feed: feed.length + posts.length > 0, book: book.length > 0 }, open: open?.slug ?? null,
     models: models.map(m => ({
       slug: m.slug, name: m.name, category: m.category, note: m.note, height: m.height,
       size: m.size, age: m.age, hair: m.hair, suits: m.suits,
@@ -81,16 +84,17 @@ export const detail = (m: Model, site: Site, base: string, assets: Assets) =>
   })
 
 const castOf = (models: Model[]) => models.map(m => ({ slug: m.slug, name: m.name, face: { key: m.images[0]!.key, cx: m.images[0]!.cx, from: MEDIA } }))
-const goods = (products: Site['products']) => products.map(p => ({
+const goods = (products: Goods, sold = products) => products.map(p => ({
   slug: p.slug, name: p.name, price: p.price, note: p.note, sizes: p.sizes.split(',').map(x => x.trim()).filter(Boolean),
+  caption: p.feed_caption, cover: p.feed_cover, likes: p.feed_likes, size: p.book_size, shop: sold.some(x => x.id === p.id),
   flat: { key: p.key, w: p.w, h: p.h, cutout: p.cutout, edge: p.edge, from: MEDIA },
   worn: p.worn.map(({ model: m, image: { id, ...i } }) => ({ ...i, from: MEDIA, model: { slug: m.slug, name: m.name, category: m.category, height: m.height, size: m.size } })),
 }))
 
 /** The example shop. */
-export function shop(open: Site['products'][number] | null, { models, products, settings: s }: Site, base: string, assets: Assets) {
+export function shop(open: Site['products'][number] | null, { models, products, settings: s, words }: Site, base: string, assets: Assets) {
   const data = {
-    page: 'store', site: { name: s.siteName, contact: contactLink(s) }, open: open?.slug ?? null, cast: castOf(models), products: goods(products),
+    page: 'store', site: siteOf(s, words), open: open?.slug ?? null, cast: castOf(models), products: goods(products),
   }
   return page({
     kind: 'shop', title: open ? `${open.name} | Example store by ${s.siteName}` : `Example store | ${s.siteName}`,
@@ -102,8 +106,9 @@ export function shop(open: Site['products'][number] | null, { models, products, 
 }
 
 /** The example social feed: pictures added for it, then a post for each store product. Null if there is no such post. */
-export function feed(open: string | null, { models, products, posts, settings: s }: Site, base: string, assets: Assets) {
+export function feed(open: string | null, { models, products: sold, feed: products = sold, posts, settings: s, words, order = [] }: Site, base: string, assets: Assets) {
   const photos = posts.map(({ id, ...p }) => ({ ...p, id: `photo-${id}`, from: MEDIA }))
+  const link = (p: Goods[number]) => `/${sold.some(x => x.id === p.id) ? 'store' : 'feed'}/${p.slug}`
   if (!photos.length && !products.length) return null
   if (open && !photos.some(p => p.id === open) && !products.some(p => p.slug === open)) return null
   const one = products.find(p => p.slug === open), face = (one ?? products[0])?.worn[0]!.model.slug ?? 'home'
@@ -111,30 +116,31 @@ export function feed(open: string | null, { models, products, posts, settings: s
     kind: 'shop', title: one ? `${one.name} | Example feed by ${s.siteName}` : `Example feed | ${s.siteName}`,
     description: 'See how a brand’s social feed looks with its products on our digital models.',
     url: `${base}/feed${open ? `/${open}` : ''}`, image: `${base}/og/${face}.jpg`,
-    ...app({ page: 'feed', site: { name: s.siteName, contact: contactLink(s) }, open, cast: castOf(models), photos, products: goods(products) }, assets, true),
-    plain: `<h1>Example feed</h1>${products.map(p => `<a href="/store/${p.slug}"><img src="${MEDIA}${p.worn[0]!.image.key}-700.webp" height="500" alt="${esc(p.name)} on ${esc(p.worn[0]!.model.name)}">${esc(p.name)}</a>`).join('\n')}`,
+    ...app({ page: 'feed', site: siteOf(s, words), open, order: arranged([...photos.map(p => [p.id, p.id] as const), ...products.map(p => [`product-${p.id}`, p.slug] as const)], order, x => x[0]).map(x => x[1]), cast: castOf(models), photos, products: goods(products, sold) }, assets, true),
+    plain: `<h1>Example feed</h1>${products.map(p => `<a href="${link(p)}"><img src="${MEDIA}${p.worn[0]!.image.key}-700.webp" height="500" alt="${esc(p.name)} on ${esc(p.worn[0]!.model.name)}">${esc(p.name)}</a>`).join('\n')}`,
   })
 }
 
 /** The example style book: every store product as a numbered style. */
-export function lookbook(open: Site['products'][number] | null, { models, products, settings: s }: Site, base: string, assets: Assets) {
+export function lookbook(open: Site['products'][number] | null, { models, products: sold, book: products = sold, settings: s, words }: Site, base: string, assets: Assets) {
   return page({
     kind: 'shop', title: open ? `${open.name} | Example style book by ${s.siteName}` : `Example style book | ${s.siteName}`,
     description: 'A digital style book for designers and tailors. Customers look through it and pick the numbers they like.',
     url: `${base}/lookbook${open ? `/${open.slug}` : ''}`, image: `${base}/og/${(open ?? products[0]!).worn[0]!.model.slug}.jpg`,
-    ...app({ page: 'lookbook', site: { name: s.siteName, contact: contactLink(s) }, open: open?.slug ?? null, cast: castOf(models), products: goods(products) }, assets, true),
-    plain: `<h1>Example style book</h1>${products.map(p => `<a href="/store/${p.slug}"><img src="${MEDIA}${p.worn[0]!.image.key}-700.webp" height="500" alt="${esc(p.name)} on ${esc(p.worn[0]!.model.name)}">${esc(p.name)}</a>`).join('\n')}`,
+    ...app({ page: 'lookbook', site: siteOf(s, words), open: open?.slug ?? null, cast: castOf(models), products: goods(products) }, assets, true),
+    plain: `<h1>Example style book</h1>${products.map(p => `<a href="/lookbook/${p.slug}"><img src="${MEDIA}${p.worn[0]!.image.key}-700.webp" height="500" alt="${esc(p.name)} on ${esc(p.worn[0]!.model.name)}">${esc(p.name)}</a>`).join('\n')}`,
   })
 }
 
 /** The front door of a private link: the brand's own name, and the three examples. */
-export function welcome(link: Link, { models, products, settings: s }: Site, base: string, assets: Assets) {
+export function welcome(link: Link, { models, products: sold, feed = sold, book = sold, posts, settings: s }: Site, base: string, assets: Assets) {
+  const products = [sold, feed, book].find(x => x.length) ?? []
   const some = ['Women', 'Men', 'Kids'].flatMap(c => products.filter(p => p.worn[0]!.model.category === c).slice(0, 2))
   const p = page({
     kind: 'shop', title: `Made for ${link.brand} | ${s.siteName}`, description: `See how ${link.brand} could look on our digital models.`,
     url: `${base}/for/${link.code}`, image: `${base}/og/home.jpg`,
-    ...app({ page: 'welcome', site: { name: s.siteName, contact: contactLink(s) }, code: link.code, brand: link.brand, cast: castOf(models), products: goods(some.length ? some : products.slice(0, 6)) }, assets, true),
-    plain: `<h1>${esc(link.brand)}</h1><a href="/store">Store</a> <a href="/feed">Feed</a> <a href="/lookbook">Lookbook</a>`,
+    ...app({ page: 'welcome', site: { name: s.siteName, contact: contactLink(s) }, code: link.code, brand: link.brand, doors: [...(sold.length ? ['/store'] : []), ...(feed.length + posts.length ? ['/feed'] : []), ...(book.length ? ['/lookbook'] : [])], cast: castOf(models), products: goods(some.length ? some : products.slice(0, 6)) }, assets, true),
+    plain: `<h1>${esc(link.brand)}</h1><a href="/">Meet the models</a>`,
   })
   return p.replace('<link rel="canonical"', '<meta name="robots" content="noindex">\n<link rel="canonical"')
 }

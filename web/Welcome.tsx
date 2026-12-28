@@ -24,7 +24,7 @@ export function Welcome({ data }: { data: WelcomeData }) {
       {turn % 2 ? <Person w={one.worn[0]!} size={700} alt="" /> : <Flat p={one} size={700} alt="" />}</motion.span></AnimatePresence> },
     { to: '/feed', title: 'Your feed', text: 'Posts ready for Instagram and TikTok.', art: <span className="mini">{products.slice(0, 4).map((p, i) => <span key={p.slug}><View s={{ kind: i % 3 ? 'full' : 'close', w: p.worn[0]! }} alt="" /></span>)}</span> },
     { to: '/lookbook', title: 'Your lookbook', text: 'Numbered styles your customers pick.', art: <><Person w={book.worn[0]!} size={700} alt="" /><Later><Num s={{ n: 7 }} on /></Later></> },
-  ] : []
+  ].filter(d => data.doors.includes(d.to)) : []
   return <MotionConfig reducedMotion="user">
     <main className="welcome">
       <p className="from">Made for you by {site.name}</p>

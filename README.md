@@ -22,12 +22,13 @@ Needs Node 22.18 or newer. Run `npm run build` after changing anything in `web/`
 - `web/App.tsx` and `web/parts.tsx` are the interface (React and Motion).
 - `web/Store.tsx` is the example store at `/store`. It appears once a product is in the store and someone on the site is wearing it.
 - `web/load.ts` decides which pictures load first: a small one at once, then the sharp one, and whatever is on screen before the rest.
-- `web/Feed.tsx` is the example social feed at `/feed`. Pictures added under Feed in the admin come first, then one post for each store product.
-- `web/Lookbook.tsx` is the example style book at `/lookbook`, with every store product as a numbered style.
+- `web/Feed.tsx` is the example social feed at `/feed`. The Feed tab in the admin holds its pictures and product posts, their order, captions and likes.
+- `web/Lookbook.tsx` is the example style book at `/lookbook`, with numbered styles, one chapter for each group. The Lookbook tab in the admin sets the order and page sizes.
 - `web/Welcome.tsx` is the page a private link opens (`/for/<code>`). Links are made under Links in the admin, which shows when they were opened.
 - `web/Client.tsx` is a client's own page (`/client/<code>`): their flat lays, the finished pictures to approve or send back, and the downloads. Clients and jobs are under Clients in the admin, and `src/clients.ts` keeps them.
 - `web/tell.tsx` holds the small hints on phones for which way a page moves.
 - `web/Enquiry.tsx` is the "Send your product" form. What people send lands under Enquiries in the admin.
+- Each product has switches for the store, the feed and the lookbook. The Store, Feed and Lookbook tabs also hold each page's wording and can hide the page.
 - `src/` is the server and `public/admin.*` the admin page.
 
 ## Images

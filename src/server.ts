@@ -40,8 +40,9 @@ app.use('/app', express.static(path.join(root, 'dist'), { index: false, fallthro
 // Public pages
 const base = (req: Request) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')
 const shown = async () => {
-  const [models, products, posts, settings] = await Promise.all([store.liveModels(), store.allProducts(), store.allPosts(), store.getSettings()])
-  return { models, products: store.onSale(products, models), posts, settings }
+  const [models, products, posts, settings, own] = await Promise.all([store.liveModels(), store.allProducts(), store.allPosts(), store.getSettings(), store.getPages()])
+  const on = store.pagesOf(products, posts, models, own)
+  return { models, products: on.store, feed: on.feed, book: on.book, posts: on.posts, settings, words: own.words, order: own.order.feed }
 }
 app.get('/', async (req, res) => { res.send(home(await shown(), base(req), assets)) })
 app.get('/m/:slug', async (req, res) => {
@@ -60,8 +61,8 @@ app.get(['/feed', '/feed/:post'], async (req, res) => {
   res.send(page)
 })
 app.get(['/lookbook', '/lookbook/:slug'], async (req, res) => {
-  const site = await shown(), p = site.products.find(x => x.slug === req.params.slug)
-  if (!site.products.length || (req.params.slug && !p)) { res.status(404).send(missing(site.settings)); return }
+  const site = await shown(), p = site.book.find(x => x.slug === req.params.slug)
+  if (!site.book.length || (req.params.slug && !p)) { res.status(404).send(missing(site.settings)); return }
   res.send(lookbook(p ?? null, site, base(req), assets))
 })
 app.get('/terms', async (req, res) => { res.send(terms(await store.getSettings(), base(req))) })
@@ -116,7 +117,7 @@ enquiries.post('/', async (req, res) => {
   const files = list(b.files, MAX_FILES).map(f => ({ key: text(f?.key, 40), format: text(f?.format, 5) }))
   if (files.some(f => !/^[0-9a-f]{18}$/.test(f.key) || !/^(png|jpg|webp)$/.test(f.format)) || new Set(files.map(f => f.key)).size < files.length) throw new BadImage('A picture could not be read. Use PNG, JPG or WebP.')
   // Only names that are really on the site are kept.
-  const { models, products } = await shown(), chosen = list(b.models, 50), liked = list(b.liked, 50)
+  const { models, products: sold, feed: posted, book } = await shown(), products = [...new Map([...sold, ...posted, ...book].map(p => [p.slug, p])).values()], chosen = list(b.models, 50), liked = list(b.liked, 50)
   const link = typeof b.link === 'string' ? await store.getLink(b.link) : null
   if (!await store.addEnquiry({ brand, contact, via: link?.code ?? '', message: text(b.message, 1000), files,
     models: models.filter(m => chosen.includes(m.slug)).map(m => m.name), liked: products.filter(p => liked.includes(p.slug)).map(p => p.name),
@@ -209,10 +210,13 @@ api.use((req, res, next) => { if (signedIn(req)) next(); else res.status(401).js
 
 // Admin
 async function state() {
-  const [models, products, posts, settings, sent, links, work] = await Promise.all([store.allModels(), store.allProducts(), store.allPosts(), store.getSettings(), store.allEnquiries(), store.allLinks(), clients.all()])
+  const [models, products, posts, settings, sent, links, work, own] = await Promise.all([store.allModels(), store.allProducts(), store.allPosts(), store.getSettings(), store.allEnquiries(), store.allLinks(), clients.all(), store.getPages()])
   const enquiries = sent.map(e => ({ ...e, files: e.files.map(f => cloud.originalUrl(f.key, f.format)) }))
   const customers = work.map(c => ({ ...c, jobs: c.jobs.map(j => ({ ...j, results: j.results.map(r => ({ ...r, small: cloud.cleanUrl(r.key, 700), full: cloud.originalUrl(r.key, r.format) })) })) }))
-  return { models, products, posts, settings, enquiries, links, clients: customers, media: cloud.MEDIA, cloud: cloud.NAME }
+  const on = store.pagesOf(products, posts, models.filter(m => m.published && m.images.length), { ...own, words: { ...own.words, feedOn: 'on', bookOn: 'on' } })
+  // What each page shows, in order, whether or not the page itself is on.
+  const lists = { feed: store.arranged([...on.posts.map(p => `photo-${p.id}`), ...on.feed.map(p => `product-${p.id}`)], own.order.feed, x => x), book: on.book.map(p => p.id) }
+  return { models, products, posts, settings, words: own.words, usual: store.WORDS, lists, enquiries, links, clients: customers, media: cloud.MEDIA, cloud: cloud.NAME }
 }
 const model = async (req: Request) => {
   const m = await store.getModel(whole(req.params.id))
@@ -264,6 +268,8 @@ api.post('/models/:id/images', async (req, res) => {
   res.json({ ok: true })
 })
 
+/** An example number of likes. Empty leaves it to the page. */
+const likes = (v: unknown) => { const n = Math.round(Number(v)); return v === '' || v === null || !Number.isFinite(n) ? null : Math.min(Math.max(0, n), 99_999_999) }
 const product = async (req: Request) => {
   const p = await store.getProduct(whole(req.params.id))
   if (!p) throw new BadImage('That product no longer exists.')
@@ -287,16 +293,20 @@ api.patch('/products/:id', async (req, res) => {
   if ('price' in b) patch.price = text(b.price, 20)
   if ('sizes' in b) patch.sizes = text(b.sizes, 80)
   if ('note' in b) patch.note = text(b.note, 400)
-  if ('published' in b) {
-    if (b.published && !p.looks.length) throw new BadImage('Choose at least one model image wearing it first.')
-    patch.published = !!b.published
+  for (const k of ['published', 'in_feed', 'in_book'] as const) if (k in b) {
+    if (b[k] && !p.looks.length) throw new BadImage('Choose at least one model image wearing it first.')
+    patch[k] = !!b[k]
   }
+  if ('feed_caption' in b) patch.feed_caption = text(b.feed_caption, 200)
+  if (store.COVERS.includes(b.feed_cover)) patch.feed_cover = b.feed_cover
+  if (store.BOOK_SIZES.includes(b.book_size)) patch.book_size = b.book_size
+  if ('feed_likes' in b) patch.feed_likes = likes(b.feed_likes)
   await store.updateProduct(p, patch)
   res.json(await state())
 })
 api.put('/products/:id/looks', async (req, res) => {
   const p = await product(req), ids = idList(req.body?.ids)
-  if (p.published && !ids.length) throw new BadImage('This is the only image wearing it. Take the product off the store first, or choose another.')
+  if ((['store', 'feed', 'book'] as const).some(w => store.placedIn(p, w)) && !ids.length) throw new BadImage('This is the only image wearing it. Take the product off the site first, or choose another.')
   await store.setLooks(p.id, ids)
   res.json(await state())
 })
@@ -309,7 +319,12 @@ api.post('/posts', async (req, res) => {
   if (!await store.placed(text(req.body?.key, 40))) await receive(req.body, store.addPost)
   res.json({ ok: true })
 })
-api.patch('/posts/:id', async (req, res) => { await store.captionPost(whole(req.params.id), text(req.body?.caption, 200)); res.json(await state()) })
+api.patch('/posts/:id', async (req, res) => {
+  const id = whole(req.params.id), b = req.body ?? {}
+  if ('caption' in b) await store.captionPost(id, text(b.caption, 200))
+  if ('likes' in b) await store.likePost(id, likes(b.likes))
+  res.json(await state())
+})
 api.delete('/posts/:id', async (req, res) => {
   await store.deletePost(whole(req.params.id))
   await cloud.sweep()
@@ -365,8 +380,19 @@ api.put('/order/products', async (req, res) => {
   await store.reorder(idList(req.body?.ids), 'products')
   res.json(await state())
 })
-api.put('/order/posts', async (req, res) => {
-  await store.reorder(idList(req.body?.ids), 'posts')
+for (const page of ['feed', 'book'] as const) api.put(`/order/${page}`, async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? [...new Set<string>(req.body.ids.map(String))].filter(x => /^(photo|product)-\d{1,9}$/.test(x)).slice(0, 2000) : null
+  if (!ids) throw new BadImage('No order was sent.')
+  await store.setValue(`_${page}Order`, JSON.stringify(ids))
+  res.json(await state())
+})
+api.put('/words', async (req, res) => {
+  for (const k of store.WORD_KEYS) if (k in (req.body ?? {})) {
+    let value = text(req.body[k], 200)
+    if (k.endsWith('On')) value = value === 'off' ? 'off' : 'on'
+    if ((k === 'feedFollowers' || k === 'feedFollowing') && value) value = String(likes(value.replace(/[\s,]/g, '')) ?? '')
+    await store.setValue(k, value)
+  }
   res.json(await state())
 })
 api.patch('/enquiries/:id', async (req, res) => { await store.markEnquiry(whole(req.params.id), !!req.body?.done); res.json(await state()) })

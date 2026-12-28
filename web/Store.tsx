@@ -75,11 +75,11 @@ export function Store({ data }: { data: StoreData }) {
   }
 
   return <MotionConfig reducedMotion="user">
-    <div className="strip"><a href="/"><Arrow back />{site.name}</a><p>An example store, made with our digital models</p><button onClick={() => setAsking(true)}>Send your product</button></div>
+    <div className="strip"><a href="/"><Arrow back />{site.name}</a><p>{site.words.storeLine}</p><button onClick={() => setAsking(true)}>Send your product</button></div>
     <header className={`shop-head ${product ? 'small' : ''}`}>
       <Sign brand={brand} onBrand={setBrand} />
       <button className="bag" onClick={() => drawer.current!.showModal()}>Bag{count > 0 && <motion.span key={count} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>{count}</motion.span>}</button>
-      {!product && !brand && <p className="hint">Type your brand name to see it as your store.</p>}
+      {!product && !brand && <p className="hint">{site.words.storeHint}</p>}
     </header>
 
     <main className="shop-main">

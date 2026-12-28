@@ -119,7 +119,7 @@ ${m.images.some(i => !i.cutout) ? '<p class="warn">An image here has no transpar
     li.querySelector('[data-swap]').onclick = () => place(id, KINDS[kind].other)
   }
 }
-const render = () => { list(); editor(); productList(); productEditor(); postList(); linkList(); enquiryList(); clientList(); clientEditor() }
+const render = () => { list(); editor(); productList(); productEditor(); postList(); bookList(); pageSets(); linkList(); enquiryList(); clientList(); clientEditor() }
 
 function sure(question, yes = 'Delete') {
   $('question').textContent = question
@@ -260,8 +260,8 @@ $('new-flats').onchange = async e => { await send([...e.target.files].sort(byNam
 // Products: a flat lay, and the model images wearing it.
 const flatImage = (p, size = 700) => `<img src="${state.media}${p.key}-${size}.webp" alt="" class="${p.cutout ? '' : 'photo'}" draggable="false">`
 function productList() {
-  $('product-list').innerHTML = state.products.map((p, i) => `<li data-id="${p.id}" class="${p.id === product ? 'now' : ''}">
-<button class="open" ${p.id === product ? 'aria-current="true"' : ''}><span class="chip flatlay">${flatImage(p)}</span><span><b>${esc(p.name)}</b><small>${p.published ? 'In the store' : 'Hidden'}, ${count(p.looks.length, 'model image')}</small></span></button>
+  $('product-list').innerHTML = state.products.map((p, i) => `<li draggable="true" data-id="${p.id}" class="${p.id === product ? 'now' : ''}">
+<button class="open" ${p.id === product ? 'aria-current="true"' : ''}><span class="chip flatlay">${flatImage(p)}</span><span><b>${esc(p.name)}</b><small>${esc(places(p))}, ${count(p.looks.length, 'model image')}</small></span></button>
 <button class="move" data-move="-1" aria-label="Move ${esc(p.name)} earlier" ${i ? '' : 'disabled'}>↑</button>
 <button class="move" data-move="1" aria-label="Move ${esc(p.name)} later" ${i < state.products.length - 1 ? '' : 'disabled'}>↓</button></li>`).join('')
 }
@@ -272,7 +272,7 @@ function productEditor() {
   const all = state.models.flatMap(m => m.images.map(i => ({ m, i }))), worn = p.looks.map(id => all.find(x => x.i.id === id)).filter(Boolean)
   box.innerHTML = `<div class="preview flatlay">${flatImage(p, 1800)}</div>
 <div class="fields">
-<div class="row live"><button class="solid" id="p-publish">${p.published ? 'Take off the store' : 'Put in the store'}</button>${p.published ? `<a href="/store/${esc(p.slug)}" target="_blank">Open its page</a>` : `<span>${worn.length ? 'Hidden. Only you can see it.' : 'Choose who wears it below, then put it in the store.'}</span>`}</div>
+<div class="row live"><div class="switches" role="group" aria-label="Show it in">${PLACES.map(([k, where, label]) => `<button data-place="${k}" aria-pressed="${isIn(p, where)}" ${worn.length ? '' : 'disabled'}>${label}</button>`).join('')}</div>${isIn(p, 'store') ? `<a href="/store/${esc(p.slug)}" target="_blank">Open its page</a>` : `<span>${worn.length ? places(p) === 'Hidden' ? 'Hidden. Press where it should show.' : '' : 'Choose who wears it below, then where it shows.'}</span>`}</div>
 <label>Name<input id="p-name" maxlength="60" value="${esc(p.name)}"></label>
 <div class="pair"><label>Price<input id="p-price" maxlength="20" placeholder="GH₵ 350" value="${esc(p.price)}"></label>
 <label>Sizes<input id="p-sizes" maxlength="80" placeholder="S, M, L, XL" value="${esc(p.sizes)}"></label></div>
@@ -285,7 +285,7 @@ ${state.models.filter(m => m.images.length).map(m => `<h3>${esc(m.name)}${m.publ
 </div>`
   const change = async (fn, done) => { const y = scrollY; await run(fn, done); productList(); productEditor(); scrollTo(0, y) }
   for (const k of ['name', 'price', 'sizes', 'note']) $('p-' + k).onchange = async e => { await run(() => api('PATCH', `/products/${p.id}`, { [k]: e.target.value })); productList() }
-  $('p-publish').onclick = () => change(() => api('PATCH', `/products/${p.id}`, { published: !p.published }), p.published ? 'Off the store' : 'In the store')
+  for (const b of box.querySelectorAll('[data-place]')) b.onclick = () => change(() => api('PATCH', `/products/${p.id}`, { [b.dataset.place]: b.getAttribute('aria-pressed') !== 'true' }), 'Saved')
   const looks = ids => change(() => api('PUT', `/products/${p.id}/looks`, { ids }))
   $('chosen').onclick = e => { const id = +e.target.closest('[data-look]')?.dataset.look; if (id && id !== p.looks[0]) looks([id, ...p.looks.filter(x => x !== id)]) }
   $('pool').onclick = e => { const id = +e.target.closest('[data-look]')?.dataset.look; if (id) looks(p.looks.includes(id) ? p.looks.filter(x => x !== id) : [...p.looks, id]) }
@@ -304,6 +304,7 @@ ${state.models.filter(m => m.images.length).map(m => `<h3>${esc(m.name)}${m.publ
     render()
   }
 }
+dragOrder($('product-list'), 'li[data-id]', async (id, before) => { await run(() => api('PUT', '/order/products', { ids: moved(state.products.map(p => p.id), +id, before && +before) })); productList() })
 $('product-list').addEventListener('click', async e => {
   const id = +e.target.closest('li')?.dataset.id, move = e.target.closest('[data-move]')
   if (!id) return
@@ -312,24 +313,133 @@ $('product-list').addEventListener('click', async e => {
   ;[ids[i], ids[j]] = [ids[j], ids[i]]
   await run(() => api('PUT', '/order/products', { ids })); productList()
 })
-// The feed: pictures made for it come first, then one post for each store product.
+// Where products show, and the wording of the three example pages.
+const PLACES = [['published', 'store', 'Store'], ['in_feed', 'feed', 'Feed'], ['in_book', 'book', 'Lookbook']]
+const isIn = (p, where) => where === 'store' ? p.published : (where === 'feed' ? p.in_feed : p.in_book) ?? p.published
+const places = p => PLACES.filter(([, w]) => isIn(p, w)).map(x => x[2]).join(', ') || 'Hidden'
+const PAGE_SETS = {
+  store: { path: '/store', title: 'Store page', fields: [['storeLine', 'Line at the very top'], ['storeHint', 'Hint under the brand name']] },
+  feed: { path: '/feed', title: 'Feed page', fields: [['feedLine', 'Line at the very top'], ['feedHint', 'Hint before they type their brand'], ['feedBio', 'Bio'], ['feedFollowers', 'Followers (example number)'], ['feedFollowing', 'Following (example number)'], ['feedEndTitle', 'Last post, heading'], ['feedEndText', 'Last post, text']] },
+  book: { path: '/lookbook', title: 'Lookbook page', fields: [['bookLine', 'Line at the very top'], ['bookTitle', 'Name of the book'], ['bookHint', 'Hint under the brand name'], ['bookEndTitle', 'Last page, heading'], ['bookEndText', 'Last page, text']] },
+}
+function pageSets() {
+  if (!state.words) return
+  for (const [k, set] of Object.entries(PAGE_SETS)) {
+    const box = $(`${k}-set`), on = state.words[`${k}On`] !== 'off', open = box.querySelector('details')?.open
+    box.innerHTML = `<div class="row"><h2>${set.title}</h2><button data-on aria-pressed="${on}">${on ? 'Hide this page' : 'Show this page'}</button>${on ? `<a href="${set.path}" target="_blank">Open it</a>` : '<span class="warn">Hidden. Visitors can’t find or open it.</span>'}</div>
+<details ${open ? 'open' : ''}><summary>Change the wording</summary><div class="words">${set.fields.map(([f, label]) => `<label>${label}<input data-word="${f}" maxlength="200" value="${esc(state.words[f] === state.usual[f] ? '' : state.words[f])}" placeholder="${esc(state.usual[f])}"></label>`).join('')}</div><p class="hint">Leave one empty to use the wording shown in grey. The note that these are examples always stays at the bottom of the page.</p></details>`
+    box.querySelector('[data-on]').onclick = async () => { await run(() => api('PUT', '/words', { [`${k}On`]: on ? 'off' : 'on' }), on ? 'Page hidden' : 'Page showing'); pageSets() }
+    box.querySelector('.words').onchange = e => run(() => api('PUT', '/words', { [e.target.dataset.word]: e.target.value }))
+  }
+}
+/** The list with one item moved before another, or to the end. */
+const moved = (ids, id, before) => { const rest = ids.filter(x => x !== id), at = before ? rest.indexOf(before) : -1; rest.splice(at < 0 ? rest.length : at, 0, id); return rest }
+/** Lets the items in a box be dragged into another order. */
+function dragOrder(box, item, done) {
+  let held = null
+  const over = e => { const el = e.target.closest(item); return el && el !== held ? el : null }, wipe = () => { for (const el of box.querySelectorAll('.before,.after')) el.classList.remove('before', 'after') }
+  const past = (e, el) => { const r = el.getBoundingClientRect(); return r.width < 300 ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2 }
+  box.addEventListener('dragstart', e => { if (e.target.closest('input,textarea,select')) return; held = e.target.closest(item); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', '') })
+  box.addEventListener('dragover', e => { if (!held) return; e.preventDefault(); wipe(); const el = over(e); if (el) el.classList.add(past(e, el) ? 'after' : 'before') })
+  box.addEventListener('dragend', () => { held = null; wipe() })
+  box.addEventListener('drop', e => {
+    const el = held && over(e), id = held?.dataset.id
+    if (held) e.preventDefault()
+    held = null; wipe()
+    if (!el) return
+    const next = past(e, el) ? el.nextElementSibling?.closest(item) : el
+    if (next?.dataset.id !== id) done(id, next?.dataset.id)
+  })
+}
+const shots = () => new Map(state.models.filter(m => m.published).flatMap(m => m.images.map(i => [i.id, { m, i }])))
+const wornBy = (p, all = shots()) => p.looks.map(id => all.get(id)).filter(Boolean)
+const mover = (n, of) => `<label class="spot">Place<input data-spot type="number" inputmode="numeric" min="1" max="${of}" value="${n}"></label>`
+/** Products that could be on a page but aren't. */
+function rest(box, where, page) {
+  const all = shots(), out = state.products.filter(p => !isIn(p, where) && wornBy(p, all).length)
+  $(box).innerHTML = out.length ? `<h2>Not in the ${page}</h2><p class="hint">Press one to add it.</p><div class="wearers">${out.map(p => `<button data-add="${p.id}" title="${esc(p.name)}" aria-label="Add ${esc(p.name)}">${flatImage(p)}</button>`).join('')}</div>` : ''
+}
+const adding = (box, key, redraw) => { $(box).onclick = async e => { const id = e.target.closest('[data-add]')?.dataset.add; if (id) { await run(() => api('PATCH', `/products/${id}`, { [key]: true }), 'Added'); redraw(); productList(); productEditor() } } }
+const stay = async fn => { const y = scrollY; await fn(); scrollTo(0, y) }
+
+// The feed: your own pictures and one post for each product, in any order.
+const COVER = { '': 'Automatic', close: 'Close up', full: 'Full length', group: 'Several models', flat: 'Flat lay' }
 function postList() {
-  const live = state.products.filter(p => p.published).length
-  $('post-hint').textContent = `${state.posts.length ? 'These come first in the feed, in this order.' : 'Nothing here yet.'} Your ${count(live, 'store product')} ${live === 1 ? 'is' : 'are'} in the feed already.`
-  $('post-list').innerHTML = state.posts.map((p, i) => `<li data-post="${p.id}"><span class="chip">${image(p)}</span><textarea rows="2" aria-label="Caption" placeholder="Caption" maxlength="200">${esc(p.caption)}</textarea>
-<div class="row"><button data-move="-1" aria-label="Move earlier" ${i ? '' : 'disabled'}>←</button><button data-move="1" aria-label="Move later" ${i < state.posts.length - 1 ? '' : 'disabled'}>→</button><button class="danger" data-remove>Delete</button></div></li>`).join('')
+  if (!state.lists) return
+  const all = shots(), ids = state.lists.feed
+  $('post-hint').textContent = `${count(ids.length, 'post')}, in this order. Drag one, or type its place. Product posts open with the picture you choose.`
+  $('post-list').innerHTML = ids.map((id, n) => {
+    const [kind, num] = id.split('-'), own = kind === 'photo' && state.posts.find(p => p.id === +num), p = !own && state.products.find(p => p.id === +num)
+    if (!own && !p) return ''
+    const face = p && (p.feed_cover === 'flat' ? null : wornBy(p, all)[0]?.i)
+    return `<li data-id="${id}"><span class="chip ${p && !face ? 'flatlay' : ''}" draggable="true" title="Drag to move">${own ? image(own) : face ? image(face) : flatImage(p)}</span>
+${mover(n + 1, ids.length)}<textarea rows="2" aria-label="Caption" placeholder="${esc(p ? p.name : 'Caption')}" maxlength="200">${esc(own ? own.caption : p.feed_caption)}</textarea>
+${p ? `<label>Opens with<select data-cover>${Object.entries(COVER).map(([k, v]) => `<option value="${k}" ${k === p.feed_cover ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
+<label>Likes<input data-likes type="number" inputmode="numeric" min="0" placeholder="Automatic" value="${(own ? own.likes : p.feed_likes) ?? ''}"></label>
+<button class="danger" data-remove>${own ? 'Delete' : 'Take out of the feed'}</button></li>`
+  }).join('')
+  rest('feed-rest', 'feed', 'feed')
 }
-$('post-list').onchange = e => run(() => api('PATCH', `/posts/${e.target.closest('[data-post]').dataset.post}`, { caption: e.target.value }))
+const feedOrder = ids => stay(async () => { await run(() => api('PUT', '/order/feed', { ids })); postList() })
+$('post-list').onchange = e => {
+  const id = e.target.closest('[data-id]').dataset.id, [kind, num] = id.split('-'), product = kind === 'product', send = patch => run(() => api('PATCH', `/${product ? 'products' : 'posts'}/${num}`, patch)), t = e.target
+  if (t.matches('[data-spot]')) { const left = state.lists.feed.filter(x => x !== id); left.splice(Math.max(0, (+t.value || 1) - 1), 0, id); feedOrder(left) }
+  else if (t.matches('[data-cover]')) stay(async () => { await send({ feed_cover: t.value }); postList() })
+  else if (t.matches('[data-likes]')) send({ [product ? 'feed_likes' : 'likes']: t.value })
+  else if (t.matches('textarea')) send({ [product ? 'feed_caption' : 'caption']: t.value })
+}
 $('post-list').onclick = async e => {
-  const id = +e.target.closest('[data-post]')?.dataset.post, move = e.target.closest('[data-move]')
-  if (move) {
-    const ids = state.posts.map(p => p.id), i = ids.indexOf(id), j = i + +move.dataset.move
-    ;[ids[i], ids[j]] = [ids[j], ids[i]]
-    await run(() => api('PUT', '/order/posts', { ids }))
-  } else if (e.target.closest('[data-remove]') && await sure("Delete this picture from the feed? This can't be undone.")) await run(() => api('DELETE', `/posts/${id}`), 'Deleted')
-  else return
-  postList()
+  if (!e.target.closest('[data-remove]')) return
+  const [kind, num] = e.target.closest('[data-id]').dataset.id.split('-')
+  if (kind === 'photo') { if (!await sure("Delete this picture from the feed? This can't be undone.")) return; await run(() => api('DELETE', `/posts/${num}`), 'Deleted') }
+  else await run(() => api('PATCH', `/products/${num}`, { in_feed: false }), 'Taken out of the feed')
+  stay(async () => { postList(); productList(); productEditor() })
 }
+dragOrder($('post-list'), 'li[data-id]', (id, before) => feedOrder(moved(state.lists.feed, id, before)))
+adding('feed-rest', 'in_feed', postList)
+
+// The lookbook: numbered styles, one chapter for each group.
+const SIZE = { '': 'Automatic', one: 'Large, two pages', four: 'Small, with others' }
+function chapters() {
+  const all = shots(), out = new Map()
+  for (const id of state.lists.book) {
+    const p = state.products.find(p => p.id === id), first = p && wornBy(p, all)[0]
+    if (!first) continue
+    if (!out.has(first.m.category)) out.set(first.m.category, [])
+    out.get(first.m.category).push({ p, first })
+  }
+  return [...out]
+}
+function bookList() {
+  if (!state.lists) return
+  const all = chapters()
+  let n = 0
+  $('book-list').innerHTML = (all.length ? '<p class="hint">Styles are numbered in this order. Drag one, or type its place in the chapter. Small ones share two pages, and need at least three in a row.</p>' : '<p class="hint">Nothing in the lookbook yet.</p>') + all.map(([name, styles], c) => `<section class="chapter" data-chapter="${c}"><div class="row"><h2>${esc(name || 'Others')}</h2>${all.length > 1 ? `<button data-chapter-move="-1" ${c ? '' : 'disabled'}>Move chapter earlier</button><button data-chapter-move="1" ${c < all.length - 1 ? '' : 'disabled'}>Move chapter later</button>` : ''}</div>
+<ul class="shots">${styles.map(({ p, first }, i) => `<li data-id="${p.id}"><span class="chip" draggable="true" title="Drag to move">${image(first.i)}</span><b>No. ${++n}. ${esc(p.name)}</b>${mover(i + 1, styles.length)}
+<label>Size<select data-size>${Object.entries(SIZE).map(([k, v]) => `<option value="${k}" ${k === p.book_size ? 'selected' : ''}>${v}</option>`).join('')}</select></label><button data-edit>Name and models</button><button class="danger" data-remove>Take out</button></li>`).join('')}</ul></section>`).join('')
+  rest('book-rest', 'book', 'lookbook')
+}
+const bookOrder = ids => stay(async () => { await run(() => api('PUT', '/order/book', { ids: ids.map(id => `product-${id}`) })); bookList() })
+/** The whole order again, after one chapter has been changed. */
+const withChapter = change => { const all = chapters().map(([, s]) => s.map(x => x.p.id)); change(all); return bookOrder(all.flat()) }
+$('book-list').onchange = e => {
+  const id = +e.target.closest('[data-id]').dataset.id, t = e.target
+  if (t.matches('[data-size]')) run(() => api('PATCH', `/products/${id}`, { book_size: t.value }))
+  else if (t.matches('[data-spot]')) withChapter(all => { const c = all.find(x => x.includes(id)); c.splice(c.indexOf(id), 1); c.splice(Math.max(0, (+t.value || 1) - 1), 0, id) })
+}
+$('book-list').onclick = async e => {
+  const id = +e.target.closest('[data-id]')?.dataset.id, by = e.target.closest('[data-chapter-move]')
+  if (by) { const c = +by.closest('[data-chapter]').dataset.chapter, d = c + +by.dataset.chapterMove; return withChapter(all => { [all[c], all[d]] = [all[d], all[c]] }) }
+  if (e.target.closest('[data-edit]')) { product = id; openTab('products'); scrollTo(0, 0) }
+  else if (e.target.closest('[data-remove]')) { await run(() => api('PATCH', `/products/${id}`, { in_book: false }), 'Taken out of the lookbook'); stay(async () => { bookList(); productList(); productEditor() }) }
+}
+dragOrder($('book-list'), 'li[data-id]', (id, before) => withChapter(all => {
+  const from = all.find(c => c.includes(+id)), i = before ? from.indexOf(+before) : from.length
+  // A style can't leave its chapter, because that comes from who wears it.
+  if (i < 0) return say('A style stays in the chapter of the model wearing it.', true)
+  const next = moved(from, +id, +before || undefined); from.splice(0, from.length, ...next)
+}))
+adding('book-rest', 'in_book', bookList)
 $('new-posts').onchange = async e => { await send([...e.target.files].sort(byName), 'posts'); e.target.value = '' }
 // Links made for one brand each.
 const PAGE = { models: 'Models', store: 'Store', feed: 'Feed', lookbook: 'Lookbook' }
@@ -362,15 +472,17 @@ $('link-list').onclick = async e => {
 }
 function openTab(name) {
   tab = name
-  for (const t of ['models', 'products', 'posts', 'links', 'enquiries', 'clients']) { $(t).hidden = t !== name; $('tab-' + t).setAttribute('aria-pressed', t === name) }
+  for (const t of ['models', 'products', 'posts', 'book', 'links', 'enquiries', 'clients']) { $(t).hidden = t !== name; $('tab-' + t).setAttribute('aria-pressed', t === name) }
   if (name === 'enquiries' || name === 'links' || name === 'clients') refresh()
   if (name === 'clients') { client ??= state.clients[0]?.id ?? null; clientList(); clientEditor() }
   if (name === 'posts') postList()
+  if (name === 'book') bookList()
   if (name === 'products') { product ??= state.products[0]?.id ?? null; productList(); productEditor() }
 }
 $('tab-models').onclick = () => openTab('models')
 $('tab-products').onclick = () => openTab('products')
 $('tab-posts').onclick = () => openTab('posts')
+$('tab-book').onclick = () => openTab('book')
 $('tab-links').onclick = () => openTab('links')
 $('tab-enquiries').onclick = () => openTab('enquiries')
 $('tab-clients').onclick = () => openTab('clients')
@@ -547,7 +659,7 @@ addEventListener('drop', e => {
   if (!e.dataTransfer.files.length) return
   e.preventDefault()
   if ($('app').hidden || document.querySelector('dialog[open]')) return
-  if (tab === 'enquiries' || tab === 'links') return
+  if (tab === 'enquiries' || tab === 'links' || tab === 'book') return
   if (tab === 'clients') { const box = e.target.closest?.('[data-send]'); if (box) sendWork(box.dataset, e.dataTransfer.files); return }
   if (tab === 'posts') send([...e.dataTransfer.files].sort(byName), 'posts')
   else if (tab === 'products') send([...e.dataTransfer.files].sort(byName), 'products')

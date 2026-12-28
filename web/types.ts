@@ -1,18 +1,23 @@
 export type Shot = { key: string; label: string; w: number; h: number; cutout: boolean; cx: number; kind: 'pose' | 'outfit'; from: string }
 export const picture = (s: Pick<Shot, 'from' | 'key'>, size: 700 | 1800) => `${s.from}${s.key}-${size}.webp`
 export type Person = { slug: string; name: string; category: string; note: string; height: number | null; size: string; age: string; hair: string; suits: string; images: Shot[] }
-export type Data = { site: { name: string; tagline: string; contact: string; store: boolean; feed: boolean }; models: Person[]; open: string | null }
+export type Data = { site: { name: string; tagline: string; contact: string; store: boolean; feed: boolean; book: boolean }; models: Person[]; open: string | null }
 
 /** Someone a visitor can choose, and the picture their face comes from. */
 export type Cast = { slug: string; name: string; face: Pick<Shot, 'key' | 'cx' | 'from'> }
 /** A model image wearing a product, and who is in it. */
 export type Worn = Shot & { model: Pick<Person, 'slug' | 'name' | 'category' | 'height' | 'size'> }
-export type Product = { slug: string; name: string; price: string; note: string; sizes: string[]; flat: Pick<Shot, 'key' | 'w' | 'h' | 'cutout' | 'from'> & { edge: string }; worn: Worn[] }
-export type StoreData = { page: 'store'; site: { name: string; contact: string }; open: string | null; products: Product[]; cast: Cast[] }
-export type Photo = Omit<Shot, 'kind' | 'label'> & { id: string; edge: string; caption: string }
-export type FeedData = { page: 'feed'; site: { name: string; contact: string }; open: string | null; photos: Photo[]; products: Product[]; cast: Cast[] }
+export type Product = { slug: string; name: string; price: string; note: string; sizes: string[]; caption: string; cover: '' | 'close' | 'full' | 'group' | 'flat'; likes: number | null; size: '' | 'one' | 'four'
+  /** Whether the store sells it, so the feed can link there. */
+  shop: boolean; flat: Pick<Shot, 'key' | 'w' | 'h' | 'cutout' | 'from'> & { edge: string }; worn: Worn[] }
+/** The wording set in the admin. */
+export type Words = Record<'storeLine' | 'storeHint' | 'feedLine' | 'feedHint' | 'feedBio' | 'feedFollowers' | 'feedFollowing' | 'feedEndTitle' | 'feedEndText' | 'bookLine' | 'bookTitle' | 'bookHint' | 'bookEndTitle' | 'bookEndText', string>
+type Site = { name: string; contact: string; words: Words }
+export type StoreData = { page: 'store'; site: Site; open: string | null; products: Product[]; cast: Cast[] }
+export type Photo = Omit<Shot, 'kind' | 'label'> & { id: string; edge: string; caption: string; likes: number | null }
+export type FeedData = { page: 'feed'; site: Site; open: string | null; order: string[]; photos: Photo[]; products: Product[]; cast: Cast[] }
 export type BookData = Omit<StoreData, 'page'> & { page: 'lookbook' }
-export type WelcomeData = { page: 'welcome'; site: { name: string; contact: string }; code: string; brand: string; cast: Cast[]; products: Product[] }
+export type WelcomeData = { page: 'welcome'; site: { name: string; contact: string }; code: string; brand: string; doors: string[]; cast: Cast[]; products: Product[] }
 
 /** A client's flat lay, and a finished picture. The server only sends clean addresses once a job is final. */
 export type Piece = { id: number; name: string; cutout: boolean; edge: string; small: string; big: string }

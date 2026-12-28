@@ -25,7 +25,10 @@ function bind(products: Product[]) {
       return { n: ++n, p, people: [...each.slice(turn), ...each.slice(0, turn)] }
     })
     for (let i = 0, big = true; i < styles.length; big = !big) {
-      const take = big || styles.length - i < 4 ? 1 : 4
+      // A size chosen in the admin wins. Small ones share a spread with those that follow, as long as both pages get something.
+      const alone = styles.slice(i, i + 4).findIndex(s => s.p.size === 'one'), together = alone < 0 ? Math.min(4, styles.length - i) : alone
+      const four = styles[i]!.p.size === 'four' ? together > 2 : !styles[i]!.p.size && !big && together === 4
+      const take = four ? together : 1
       spreads.push({ kind: take === 1 ? 'one' : 'four', styles: styles.slice(i, i + take), chapter })
       i += take
     }
@@ -34,7 +37,7 @@ function bind(products: Product[]) {
 }
 
 export function Lookbook({ data }: { data: BookData }) {
-  const { chapters, spreads, styles } = useMemo(() => bind(data.products), [data])
+  const { chapters, spreads, styles } = useMemo(() => bind(data.products), [data]), { words } = data.site
   const [brand, setBrand] = useBrand()
   const [marks, mark] = useMarks('styles')
   const [picks, setPicks] = usePicks(data.cast)
@@ -110,10 +113,10 @@ export function Lookbook({ data }: { data: BookData }) {
   const marked = (s: Style) => marks.includes(s.p.slug)
 
   return <MotionConfig reducedMotion="user"><div className="book-page">
-    <div className="strip"><a href="/"><Arrow back />{data.site.name}</a><p>An example style book, made with our digital models</p><button onClick={() => setAsking(true)}>Send your product</button></div>
+    <div className="strip"><a href="/"><Arrow back />{data.site.name}</a><p>{words.bookLine}</p><button onClick={() => setAsking(true)}>Send your product</button></div>
     <div className="book" ref={book} tabIndex={-1} onScroll={e => { const b = e.currentTarget; setAt(Math.round(b.scrollLeft / b.clientWidth)) }}>
       <section className="cover" inert={now !== 0} aria-label="Cover">
-        <div className="title"><Sign brand={brand} onBrand={setBrand} /><p>Style book, {styles.length} styles</p>{!brand && <p className="soft">Type your brand name to put it on the cover.</p>}
+        <div className="title"><Sign brand={brand} onBrand={setBrand} /><p>{words.bookTitle}, {styles.length} style{styles.length === 1 ? '' : 's'}</p>{!brand && <p className="soft">{words.bookHint}</p>}
           <button className="add" onClick={() => step(1)}>Open the book</button></div>
         <div className="front">{front.length > 0 && <View s={{ kind: 'group', people: front }} big alt={`${listed(front.map(w => w.model.name))} on the cover`} />}</div>
       </section>
@@ -123,7 +126,7 @@ export function Lookbook({ data }: { data: BookData }) {
           : [0, 2].map(k => <div key={k} className="leaf pair">{s.styles.slice(k, k + 2).map(x => <Small key={x.n} s={x} on={marked(x)} onPick={() => pick(x)} />)}</div>)
           : <><div className="leaf" /><div className="leaf" /></>}
       </section>)}
-      <section className="reel-end" inert={now !== last} aria-label="End"><h2>Make this your style book</h2><p>Send your designs. We put them on the models, number them, and your customers pick.</p>
+      <section className="reel-end" inert={now !== last} aria-label="End"><h2>{words.bookEndTitle}</h2><p>{words.bookEndText}</p>
         <button className="add" onClick={ask}>Send your product</button><button className="plain" onClick={() => to(0, false)}>Back to the cover</button><Rights name={data.site.name} /></section>
     </div>
     <footer className="book-foot"><Tell shown={tell.shown}>Swipe</Tell>

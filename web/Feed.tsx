@@ -4,7 +4,7 @@ import { Enquiry, recall, remember, usePicks } from './Enquiry'
 import { Arrow, Rights } from './parts'
 import { Flat, Person, Sign, useBrand } from './Store'
 import { lean, Tell, useTell } from './tell'
-import { picture, type FeedData, type Photo, type Product, type Worn } from './types'
+import { picture, type FeedData, type Photo, type Product, type Words, type Worn } from './types'
 
 type Slide = { kind: 'full' | 'close'; w: Worn } | { kind: 'group'; people: Worn[] } | { kind: 'flat'; p: Product } | { kind: 'photo'; photo: Photo }
 type Post = { id: string; caption: string; slides: Slide[]; people: Worn['model'][]; product?: Product; groups: string[]; likes: number }
@@ -12,7 +12,6 @@ type Post = { id: string; caption: string; slides: Slide[]; people: Worn['model'
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
 /** On a phone a tile is small enough for the small picture. */
 const tiny = innerWidth < 700
-const FOLLOWERS = 24_810
 const number = (n: number) => n.toLocaleString('en')
 const idIn = (path: string) => /^\/feed\/([^/]+)/.exec(path)?.[1] ?? null
 /** An example count that stays the same for each post. */
@@ -20,21 +19,22 @@ const example = (id: string) => { let h = 7; for (const c of id) h = (h * 31 + c
 export const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? ''
 
 /** One post per product. What it opens with changes from post to post, like a feed someone put together. */
-function posts({ photos, products }: FeedData): Post[] {
+function posts({ photos, products, order }: FeedData): Post[] {
   const covers = ['close', 'full', 'group', 'flat', 'close', 'full'] as const
-  return [
-    ...photos.map((photo): Post => ({ id: photo.id, caption: photo.caption, slides: [{ kind: 'photo', photo }], people: [], groups: [], likes: example(photo.id) })),
+  const all = [
+    ...photos.map((photo): Post => ({ id: photo.id, caption: photo.caption, slides: [{ kind: 'photo', photo }], people: [], groups: [], likes: photo.likes ?? example(photo.id) })),
     ...products.map((p, i): Post => {
       const each = p.worn.filter((w, n) => p.worn.findIndex(x => x.model.slug === w.model.slug) === n), turn = i % each.length
       const people = [...each.slice(turn), ...each.slice(0, turn)], first = people[0]!, line = people.slice(0, 3)
       const flat: Slide = { kind: 'flat', p }, group: Slide = { kind: 'group', people: line }, close: Slide = { kind: 'close', w: first }
       const fulls = people.slice(0, 4).map((w): Slide => ({ kind: 'full', w }))
-      const cover = covers[i % covers.length]!
+      const cover = p.cover || covers[i % covers.length]!
       const slides: Slide[] = cover === 'flat' ? [flat, ...fulls, close] : cover === 'full' ? [...fulls, flat, close]
         : cover === 'group' && line.length > 1 ? [group, flat, ...fulls, close] : [close, flat, ...fulls]
-      return { id: p.slug, caption: p.name, slides, people: people.map(w => w.model), product: p, groups: people.map(w => w.model.category), likes: example(p.slug) }
+      return { id: p.slug, caption: p.caption || p.name, slides, people: people.map(w => w.model), product: p, groups: people.map(w => w.model.category), likes: p.likes ?? example(p.slug) }
     }),
   ]
+  return all.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
 }
 
 /** The original picture, shown full length, closer, in a line with others, or as the flat lay. */
@@ -66,7 +66,7 @@ export function useMarks(key: string) {
 }
 
 export function Feed({ data }: { data: FeedData }) {
-  const all = useMemo(() => posts(data), [data])
+  const all = useMemo(() => posts(data), [data]), { words } = data.site
   const [brand, setBrand] = useBrand()
   const [group, setGroup] = useState('')
   const [likes, like] = useMarks('likes')
@@ -102,15 +102,15 @@ export function Feed({ data }: { data: FeedData }) {
 
   return <MotionConfig reducedMotion="user">
     <div className="profile" inert={!!reel}>
-      <div className="strip"><a href="/"><Arrow back />{data.site.name}</a><p>An example feed, made with our digital models</p><button onClick={() => ask()}>Send your product</button></div>
+      <div className="strip"><a href="/"><Arrow back />{data.site.name}</a><p>{words.feedLine}</p><button onClick={() => ask()}>Send your product</button></div>
       <header className="who-brand">
         <span className="avatar" aria-hidden="true">{(brand || 'Your brand').trim()[0]?.toUpperCase()}</span>
         <div>
           <Sign brand={brand} onBrand={setBrand} />
           <p className="handle">@{handle}</p>
         </div>
-        <ul className="stats"><li><b>{all.length}</b> posts</li><li><b>{number(FOLLOWERS + +following)}</b> followers</li><li><b>118</b> following</li></ul>
-        <p className="bio">{brand ? 'This is how your feed could look. The followers and likes are example numbers.' : 'Type your brand name to see it as your feed. The followers and likes are example numbers.'}</p>
+        <ul className="stats"><li><b>{all.length}</b> posts</li><li><b>{number(+words.feedFollowers + +following)}</b> followers</li><li><b>{number(+words.feedFollowing)}</b> following</li></ul>
+        <p className="bio">{!brand && `${words.feedHint} `}{words.feedBio}</p>
         <div className="acts"><button className={following ? 'on' : ''} aria-pressed={following} onClick={() => setFollowing(!following)}>{following ? 'Following' : 'Follow'}</button><button className="on" onClick={() => ask()}>Send your product</button></div>
       </header>
       <main>
@@ -128,7 +128,7 @@ export function Feed({ data }: { data: FeedData }) {
       <footer className="shop-foot"><p>This is an example. The models are digital, and the numbers aren’t real.</p><Rights name={data.site.name} /></footer>
     </div>
     <AnimatePresence>{reel && <Reel key="reel" list={reel.list} start={reel.start} name={brand || 'Your brand'} handle={handle} likes={likes} saves={saves} following={following}
-      onLike={like} onSave={save} onFollow={() => setFollowing(!following)} onClose={close} onAsk={ask} busy={asking} />}</AnimatePresence>
+      onLike={like} onSave={save} onFollow={() => setFollowing(!following)} onClose={close} onAsk={ask} busy={asking} words={words} />}</AnimatePresence>
     <Enquiry open={asking} onClose={() => setAsking(false)} cast={data.cast} picks={picks} onPicks={setPicks} contact={data.site.contact} brand={brand} onBrand={setBrand}
       liked={all.flatMap(p => p.product && (likes.includes(p.id) || saves.includes(p.id)) ? [p.product] : [])} />
   </MotionConfig>
@@ -147,11 +147,11 @@ function Tile({ p, first, liked, onOpen }: { p: Post; first: boolean; liked: boo
 }
 
 type ReelProps = {
-  list: Post[]; start: number; name: string; handle: string; likes: string[]; saves: string[]; following: boolean; busy: boolean
+  list: Post[]; start: number; name: string; handle: string; likes: string[]; saves: string[]; following: boolean; busy: boolean; words: Words
   onLike: (id: string, on?: boolean) => void; onSave: (id: string) => void; onFollow: () => void; onClose: () => void; onAsk: (models?: string[]) => void
 }
 /** Swipe up, sideways for more of the same one. */
-function Reel({ list, start, onClose, busy, ...rest }: ReelProps) {
+function Reel({ list, start, onClose, busy, words, ...rest }: ReelProps) {
   const box = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState(start)
   // One thing at a time: first that the next post is below, and on that post, that there are more pictures beside it.
@@ -174,14 +174,14 @@ function Reel({ list, start, onClose, busy, ...rest }: ReelProps) {
     <button className="leave" onClick={() => onClose()}><Arrow back />All posts</button>
     <div className="reel-box" ref={box} tabIndex={-1} onScroll={e => { const b = e.currentTarget; setAt(Math.round(b.scrollTop / b.clientHeight)) }}>
       {list.map((p, i) => <PostView key={p.id} p={p} i={i} near={Math.abs(i - at) < 2} now={i === at} up={tell.shown} side={tell.learned && !busy} {...rest} />)}
-      <section className="reel-end" inert={at !== list.length}><h2>Your products could be next</h2><p>Send a plain photo, choose the models, and get pictures ready to post.</p>
+      <section className="reel-end" inert={at !== list.length}><h2>{words.feedEndTitle}</h2><p>{words.feedEndText}</p>
         <button className="add" onClick={() => rest.onAsk()}>Send your product</button></section>
     </div>
     <div className="updown"><button aria-label="Previous post" disabled={!at} onClick={() => go(-1)}><Arrow back /></button><button aria-label="Next post" disabled={at >= list.length} onClick={() => go(1)}><Arrow /></button></div>
   </motion.div>
 }
 
-type PostProps = Omit<ReelProps, 'list' | 'start' | 'onClose' | 'busy'> & { p: Post; i: number; near: boolean; now: boolean; up: boolean; side: boolean }
+type PostProps = Omit<ReelProps, 'list' | 'start' | 'onClose' | 'busy' | 'words'> & { p: Post; i: number; near: boolean; now: boolean; up: boolean; side: boolean }
 function PostView({ p, i, near, now, up, side, name, handle, likes, saves, following, onLike, onSave, onFollow, onAsk }: PostProps) {
   const row = useRef<HTMLUListElement>(null)
   const [slide, setSlide] = useState(0)
@@ -226,7 +226,7 @@ function PostView({ p, i, near, now, up, side, name, handle, likes, saves, follo
       {p.caption && <p className="caption">{p.caption}{shown.length > 0 && <span>{/[.!?]$/.test(p.caption) ? '' : '.'} Worn by {listed(shown.map(m => m.name))}.</span>}</p>}
       <div className="post-acts">
         <button className="on" onClick={() => onAsk(models.map(m => m.slug))}>{!models.length ? 'Send your product' : models.length > 1 ? 'Use these models' : `Use ${models[0]!.name}`}</button>
-        {p.product && <a href={`/store/${p.product.slug}`}>See it in the store</a>}
+        {p.product?.shop && <a href={`/store/${p.product.slug}`}>See it in the store</a>}
       </div>
     </div>
   </section>

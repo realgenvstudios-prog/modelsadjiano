@@ -184,7 +184,7 @@ export function App({ data }: { data: Data }) {
               <nav aria-label="Pages">
                 {site.store && <a href="/store">Store</a>}
                 {site.feed && <a href="/feed">Feed</a>}
-                {site.store && <a href="/lookbook">Lookbook</a>}
+                {site.book && <a href="/lookbook">Lookbook</a>}
                 {site.contact && <a href={site.contact}>Contact</a>}
                 <a href="/terms">Terms</a>
               </nav>

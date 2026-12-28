@@ -229,14 +229,14 @@ export type Enquiry = { id: number; at: string; brand: string; contact: string; 
   /** The code of the private link they came from, if any. */
   via: string
 }
-/** Keeps an enquiry and its pictures. False if any of the pictures is no longer waiting. */
-export async function addEnquiry(e: Omit<Enquiry, 'id' | 'at' | 'done'>): Promise<boolean> {
+/** Keeps an enquiry and its pictures, and returns its number. 0 if any of the pictures is no longer waiting. */
+export async function addEnquiry(e: Omit<Enquiry, 'id' | 'at' | 'done'>): Promise<number> {
   const keys = JSON.stringify(e.files.map(f => f.key))
   return (await query(`WITH ready AS (SELECT count(*) = json_array_length($1::text::json) AS ok FROM ${S}.loose
       WHERE key IN (SELECT json_array_elements_text($1::text::json)) AND due > now()),
     taken AS (DELETE FROM ${S}.loose WHERE key IN (SELECT json_array_elements_text($1::text::json)) AND (SELECT ok FROM ready))
     INSERT INTO ${S}.enquiries (brand, contact, message, models, liked, files, via) SELECT $2, $3, $4, $5, $6, $7, $8 FROM ready WHERE ok RETURNING id`,
-    [keys, e.brand, e.contact, e.message, JSON.stringify(e.models), JSON.stringify(e.liked), JSON.stringify(e.files), e.via])).length > 0
+    [keys, e.brand, e.contact, e.message, JSON.stringify(e.models), JSON.stringify(e.liked), JSON.stringify(e.files), e.via]))[0]?.id ?? 0
 }
 export const PAGES = ['welcome', 'models', 'store', 'feed', 'lookbook'] as const
 export type Link = { id: number; code: string; brand: string; at: string; opens: number; last: string | null; pages: string[] }

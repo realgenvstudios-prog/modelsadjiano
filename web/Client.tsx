@@ -1,6 +1,6 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { recall, remember } from './Enquiry'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ask, recall, remember } from './Enquiry'
 import { load, ready } from './load'
 import { Arrow } from './parts'
 import { lean, Tell, useTell } from './tell'
@@ -8,7 +8,7 @@ import type { ClientData, ClientJob, Made, Piece } from './types'
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
 const several = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-type Answer = (id: number, status: Made['status'], note?: string) => Promise<void>
+export type Answer = (id: number, status: Made['status'], note?: string) => Promise<void>
 
 /** The small picture at once, then the sharp one. */
 function Pic({ p, big, alt }: { p: Piece; big?: boolean; alt: string }) {
@@ -22,9 +22,23 @@ function Pic({ p, big, alt }: { p: Piece; big?: boolean; alt: string }) {
   return <img src={big && ready(p.big) ? p.big : p.small} alt={alt} loading={big ? 'eager' : 'lazy'} draggable={false} className={p.cutout ? 'cut' : ''} />
 }
 
+export const answered = (jobs: ClientJob[], id: number, status: Made['status'], note: string) => jobs.map(j => ({ ...j, results: j.results.map(r => r.id === id ? { ...r, status, note } : r) }))
+
+/** Offers to keep this work in an account, so nobody has to look for the link again. */
+function KeepIt({ code, state }: { code: string; state: ClientData['account'] }) {
+  const [now, setNow] = useState(state), [problem, setProblem] = useState('')
+  if (!now) return null
+  return <div className="keep">
+    {now === 'mine' ? <a href="/account">See it in your account</a>
+      : now === 'new' ? <><p>Keep these pictures in an account, and send us more products from there.</p><a className="add" href={`/account?keep=${encodeURIComponent(code)}`}>Create an account</a></>
+      : <><p>You’re signed in.</p><button className="add" onClick={() => ask('/account/keep', { keep: code }).then(() => setNow('mine')).catch((e: Error) => setProblem(e.message))}>Add to your account</button></>}
+    <p className="problem" role="alert">{problem}</p>
+  </div>
+}
+
 /** A client's own page: each flat lay beside what was made from it, to check and then to download. */
 export function Client({ data }: { data: ClientData }) {
-  const { site, code, name } = data
+  const { site, code, name } = data, base = `/client/${code}`
   const [jobs, setJobs] = useState(data.jobs)
   const [open, setOpen] = useState<{ job: number; at: number } | null>(null)
   useEffect(() => {
@@ -33,29 +47,29 @@ export function Client({ data }: { data: ClientData }) {
     void fetch(`/client/${code}/seen`, { method: 'POST', keepalive: true }).catch(() => {})
   }, [code])
   const answer: Answer = async (id, status, note = '') => {
-    const res = await fetch(`/client/${code}/pictures/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status, note }) })
-      .catch(() => { throw new Error('That didn’t send. Check your connection and try again.') })
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'That didn’t send. Try again in a moment.')
-    setJobs(old => old.map(j => ({ ...j, results: j.results.map(r => r.id === id ? { ...r, status, note } : r) })))
+    await ask(`/client/${code}/pictures/${id}`, { status, note })
+    setJobs(old => answered(old, id, status, note))
   }
   const shown = open && jobs.find(j => j.id === open.job)
   return <MotionConfig reducedMotion="user">
     <main className="client">
       <p className="from">Made for you by {site.name}</p>
       <h1>{name}</h1>
-      {jobs.some(j => j.items.length || j.results.length) ? jobs.map(j => <Work key={j.id} j={j} code={code} alone={jobs.length === 1} onOpen={at => setOpen({ job: j.id, at })} />)
+      <KeepIt code={code} state={data.account} />
+      {jobs.some(j => j.items.length || j.results.length) ? jobs.map(j => <Work key={j.id} j={j} base={base} alone={jobs.length === 1} onOpen={at => setOpen({ job: j.id, at })} />)
         : <p className="lead">Your pictures will appear here. Keep this link.</p>}
       <footer className="client-foot">
         {site.contact && <a href={site.contact}>Message us</a>}
         <p>Anyone with this link can open this page, so share it only with people you trust. <a href="/terms">Terms</a></p>
       </footer>
     </main>
-    {shown && <Viewer key={shown.id} j={shown} code={code} start={open.at} onAnswer={answer} onClose={() => setOpen(null)} />}
+    {shown && <Viewer key={shown.id} j={shown} base={base} start={open.at} onAnswer={answer} onClose={() => setOpen(null)} />}
   </MotionConfig>
 }
 
 const about = (j: ClientJob) => {
   const n = j.results.length, ok = j.results.filter(r => r.status === 'approved').length, change = j.results.filter(r => r.status === 'change').length
+  if (j.waiting) return 'We have these. We’ll start on them soon.'
   if (j.stage === 'making') return 'We’re working on these. Your pictures will appear here.'
   if (j.stage === 'final') return `${several(n, 'picture')}, ready to download in full quality.`
   if (ok === n) return `You approved ${n === 1 ? 'it' : `all ${n}`}. Thank you. We’ll open the downloads next.`
@@ -63,15 +77,16 @@ const about = (j: ClientJob) => {
   return ok + change ? `${ok + change} of ${n} checked. Open a picture to approve it or ask for a change.` : `${several(n, 'picture')} to check. Open one to approve it or ask for a change.`
 }
 
-function Work({ j, code, alone, onOpen }: { j: ClientJob; code: string; alone: boolean; onOpen: (at: number) => void }) {
+export function Work({ j, base, alone, onOpen, children }: { j: ClientJob; base: string; alone: boolean; onOpen: (at: number) => void; children?: ReactNode }) {
   const loose = j.results.filter(r => r.item === null)
   const shot = (r: Made) => <li key={r.id}><button className="shot" onClick={() => onOpen(j.results.indexOf(r))} aria-label={`Open ${r.name}`}>
     <span className="frame" style={{ background: r.edge || undefined }}><Pic p={r} alt="" /></span></button>
     {j.stage === 'preview' && <span className={`mark ${r.status}`}>{r.status === 'approved' ? 'Approved' : r.status === 'change' ? 'Change asked' : 'To check'}</span>}
-    {j.stage === 'final' && <a href={`/client/${code}/pictures/${r.id}`} download>Download</a>}</li>
+    {j.stage === 'final' && <a href={`${base}/pictures/${r.id}`} download>Download</a>}</li>
   return <section className="work" aria-label={j.title}>
     <div className="work-top"><div>{!alone && <h2>{j.title}</h2>}<p className="lead" aria-live="polite">{about(j)}</p></div>
-      {j.packs.length > 0 && <div className="packs">{j.packs.map((n, i) => <a key={i} className="add" href={`/client/${code}/jobs/${j.id}/${i + 1}`} download>{j.packs.length > 1 ? `Download part ${i + 1} (${several(n, 'picture')})` : n > 1 ? `Download all ${n}` : 'Download'}</a>)}</div>}</div>
+      {j.packs.length > 0 && <div className="packs">{j.packs.map((n, i) => <a key={i} className="add" href={`${base}/jobs/${j.id}/${i + 1}`} download>{j.packs.length > 1 ? `Download part ${i + 1} (${several(n, 'picture')})` : n > 1 ? `Download all ${n}` : 'Download'}</a>)}</div>}</div>
+    {children}
     {j.items.map(i => { const made = j.results.filter(r => r.item === i.id); return <article key={i.id} className="piece"><h3>{i.name}</h3><ul className="made">
       <li className="was"><span className="frame flat-one" style={{ background: i.cutout ? undefined : i.edge }}><Pic p={i} alt={`${i.name}, your photo`} /></span><span className="mark">Your photo</span></li>
       {made.map(shot)}</ul></article> })}
@@ -80,7 +95,7 @@ function Work({ j, code, alone, onOpen }: { j: ClientJob; code: string; alone: b
 }
 
 /** One picture at a time, large, with the flat lay it came from. Swipe or press the arrows for the next. */
-function Viewer({ j, code, start, onAnswer, onClose }: { j: ClientJob; code: string; start: number; onAnswer: Answer; onClose: () => void }) {
+export function Viewer({ j, base, start, onAnswer, onClose }: { j: ClientJob; base: string; start: number; onAnswer: Answer; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null), row = useRef<HTMLUListElement>(null)
   const [at, setAt] = useState(start), [flat, setFlat] = useState(false), [asking, setAsking] = useState(false), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [problem, setProblem] = useState('')
   const r = j.results[at]!, item = j.items.find(i => i.id === r.item)
@@ -119,7 +134,7 @@ function Viewer({ j, code, start, onAnswer, onClose }: { j: ClientJob; code: str
       </div>
     </div>
     <div className="verdict">
-      {j.stage === 'final' ? <a className="add" href={`/client/${code}/pictures/${r.id}`} download>Download this picture</a>
+      {j.stage === 'final' ? <a className="add" href={`${base}/pictures/${r.id}`} download>Download this picture</a>
         : asking ? <form onSubmit={e => { e.preventDefault(); void tellUs('change', note.trim()) }}>
           <label>What should change?<textarea autoFocus rows={3} maxLength={600} required value={note} onChange={e => setNote(e.target.value)} placeholder="The collar should be white." /></label>
           <div className="two"><button className="add" disabled={busy || !note.trim()}>{busy ? 'Sending' : 'Send'}</button><button type="button" className="add plainer" onClick={() => setAsking(false)}>Cancel</button></div></form>

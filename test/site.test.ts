@@ -10,6 +10,7 @@ const images = await import('../src/images.ts')
 const pages = await import('../src/pages.ts')
 const cloud = await import('../src/cloud.ts')
 const clients = await import('../src/clients.ts')
+const accounts = await import('../src/accounts.ts')
 await store.setup()
 await store.setup() // running it again changes nothing
 
@@ -174,10 +175,10 @@ test('each page has its own products, order and wording', async () => {
 test('an enquiry keeps its pictures, and deleting it clears them', async () => {
   const e = { brand: 'Kente House', contact: 'a@b.co', message: 'Hi', models: ['Esi'], liked: ['Slip dress'] }
   await store.expect(['e1', 'e2'])
-  assert.equal(await store.addEnquiry({ via: '', ...e, files: [{ key: 'e1', format: 'png' }, { key: 'never', format: 'png' }] }), false)
+  assert.equal(await store.addEnquiry({ via: '', ...e, files: [{ key: 'e1', format: 'png' }, { key: 'never', format: 'png' }] }), 0)
   assert.equal(await store.expected('e1'), true, 'a refused enquiry leaves its pictures waiting')
-  assert.equal(await store.addEnquiry({ via: '', ...e, files: [{ key: 'e1', format: 'png' }, { key: 'e2', format: 'jpg' }] }), true)
-  assert.equal(await store.addEnquiry({ via: '', ...e, brand: 'No pictures', files: [] }), true)
+  assert.equal(await store.addEnquiry({ via: '', ...e, files: [{ key: 'e1', format: 'png' }, { key: 'e2', format: 'jpg' }] }) > 0, true)
+  assert.equal(await store.addEnquiry({ via: '', ...e, brand: 'No pictures', files: [] }) > 0, true)
   assert.equal(await store.expected('e1'), false)
   const [last, first] = await store.allEnquiries() as [any, any]
   assert.deepEqual([last.brand, first.models, first.files.length, first.done], ['No pictures', ['Esi'], 2, false])
@@ -224,6 +225,40 @@ test('a client sees marked pictures until the job is final, and only answers whi
   await clients.remove('item', item); assert.equal((await clients.byId(id))!.jobs[0]!.results[0]!.item, null, 'finished pictures outlive their flat lay')
   await clients.remove('client', id); await clients.remove('client', other)
   const due = (await store.dueImages()).sort(); assert.deepEqual(due, ['c1', 'c2', 'c3']); await store.cleared(due)
+})
+test('a customer signs in however they type their number, and only sees their own work', async () => {
+  assert.deepEqual(['0502243708', '+233 50 224 3708', '00233 502243708', ' Ama@Shop.COM ', 'ama', '12345', '@'].map(accounts.reach), ['+233502243708', '+233502243708', '+233502243708', 'ama@shop.com', '', '', ''])
+  const a = (await accounts.add('Ama', '+233500000001', 'long enough'))!, b = (await accounts.add('Kojo', 'k@b.co', 'something else'))!
+  assert.equal(await accounts.add('Copy', '+233500000001', 'long enough'), null)
+  assert.doesNotMatch(a.pass, /long/)
+  assert.deepEqual([await accounts.right('long enough', a.pass), await accounts.right('long enougH', a.pass), await accounts.right('long enough', b.pass), await accounts.right('x', undefined)], [true, false, false, false])
+  const one = await clients.add('Ama', ''), two = await clients.add('Ama, older'), his = await clients.add('Kojo')
+  assert.deepEqual([await accounts.give(one, a.id), await accounts.give(two, a.id), await accounts.give(his, b.id), await accounts.give(one, b.id)], [true, true, true, false], 'work that has an owner stays with them')
+  const job = await clients.addJob(one, 'Dresses', { message: 'Soft light', models: ['Esi'] })
+  await store.expect(['a1', 'a2'])
+  await clients.addItem(job, 'Product 1', work('a1'), 'jpg')
+  await clients.addResult(job, null, 'Done', 'png', work('a2'))
+  const see = async (x: typeof a) => pages.accountOf(x, await clients.byAccount(x.id))
+  const seen = await see(a)
+  assert.deepEqual([seen.jobs.length, seen.jobs[0]!.waiting, seen.jobs[0]!.message, seen.jobs[0]!.models, seen.jobs[0]!.results], [1, true, 'Soft light', ['Esi'], []])
+  assert.equal((await see(b)).jobs.length, 0)
+  const html = pages.account(seen, 'in', { models: [], settings: await store.getSettings() }, 'http://x', { js: 'a.js', css: [] })
+  assert.doesNotMatch(html, new RegExp(`${a.pass}|a2-|originals`)); assert.match(html, /noindex/)
+  await clients.updateJob(job, { stage: 'making' }); assert.equal((await see(a)).jobs[0]!.waiting, false)
+  await clients.write(one, false, 'Started'); await clients.write(one, true, 'Thanks'); await clients.write(his, false, 'Hello')
+  assert.deepEqual([await clients.unread(a.id), await clients.unread(b.id)], [1, 1])
+  await clients.readNotes([one, two], false)
+  assert.deepEqual([await clients.unread(a.id), await clients.unread(b.id), (await see(a)).notes.map(n => n.seen)], [0, 1, [true, false]])
+  // A new-password link works once, and changes what every sign-in is signed with.
+  await accounts.askReset('+233500000001'); assert.ok((await clients.byId(one))!.account!.asked)
+  const old = (await accounts.startReset(a.id))!, token = (await accounts.startReset(a.id))!
+  assert.equal(await accounts.byReset(old), null, 'a newer link replaces the older one'); assert.equal(await accounts.finishReset('', 'whatever 1'), null)
+  assert.notEqual((await accounts.finishReset(token, 'brand new one'))!.pass, a.pass)
+  assert.equal(await accounts.finishReset(token, 'again and again'), null); assert.equal((await clients.byId(one))!.account!.asked, null)
+  await clients.remove('client', one); assert.ok(await accounts.byId(a.id), 'still has other work')
+  await clients.remove('client', two); assert.equal(await accounts.byId(a.id), null)
+  await accounts.remove(b.id); assert.equal((await clients.byId(his))!.account, null, 'the work outlives the account'); await clients.remove('client', his)
+  const due = (await store.dueImages()).sort(); assert.deepEqual(due, ['a1', 'a2']); await store.cleared(due)
 })
 test('finished pictures find their flat lay by name', () => {
   const items = [{ id: 1, name: 'Dress' }, { id: 2, name: 'Dress 1' }, { id: 3, name: 'Kente shirt' }]

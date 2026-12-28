@@ -1,7 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Engine } from './engine'
-import { Enquiry, usePicks } from './Enquiry'
+import { Enquiry, useMe, usePicks } from './Enquiry'
 import { drop, load, ready } from './load'
 import { Arrow, Brief, Facts, Looks, Name, rise, useSettled } from './parts'
 import { useTell } from './tell'
@@ -23,6 +23,7 @@ export function App({ data }: { data: Data }) {
   const cast = useMemo(() => models.map(m => ({ slug: m.slug, name: m.name, face: m.images[0]! })), [models])
   const [picks, setPicks] = usePicks(cast)
   const [asking, setAsking] = useState(false)
+  const me = useMe()
   const stage = useRef<HTMLDivElement>(null)
   const dragged = useRef(false)
   const list = useMemo(() => models.filter(m => !group || m.category === group), [models, group])
@@ -186,6 +187,7 @@ export function App({ data }: { data: Data }) {
                 {site.feed && <a href="/feed">Feed</a>}
                 {site.book && <a href="/lookbook">Lookbook</a>}
                 {site.contact && <a href={site.contact}>Contact</a>}
+                <a href="/account">{me ? 'Account' : 'Sign in'}{!!me?.unread && <span className="dot"><span className="sr">{me.unread} new</span></span>}</a>
                 <a href="/terms">Terms</a>
               </nav>
               <button className="send" onClick={() => setAsking(true)}>Send your product</button>

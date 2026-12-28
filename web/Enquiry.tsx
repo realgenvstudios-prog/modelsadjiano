@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { picture, type Cast } from './types'
+import { picture, type Cast, type Me } from './types'
 
 export const remember = (key: string, value: string) => { try { sessionStorage.setItem(key, value) } catch { /* private window */ } }
 export const recall = (key: string) => { try { return sessionStorage.getItem(key) } catch { return null } }
@@ -25,12 +25,27 @@ const names = (list: string[]) => list.length > 1 ? `${list.slice(0, -1).join(',
 const linkCode = () => { try { return localStorage.getItem('link') ?? '' } catch { return '' } }
 
 type Ticket = { key: string; url: string; fields: Record<string, string> }
-async function post(path: string, body: object) {
-  const res = await fetch(`/enquiries${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+/** Sends something to the server. If it fails, the error says why in words a visitor can use. */
+export async function ask(path: string, body: object) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .catch(() => { throw new Error('That didn’t send. Check your connection and try again.') })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'That didn’t send. Try again in a moment.')
   return data
+}
+export type Signed = { name: string; unread: number }
+let asked: Promise<Signed | null> | undefined
+/** Who is signed in, if anyone. Every part of the page shares one answer. */
+export function useMe(when = true) {
+  const [me, set] = useState<Signed | null>(null)
+  useEffect(() => {
+    if (!when) return
+    let live = true
+    asked ??= fetch('/account/me').then(r => r.json()).then(d => d.me ?? null).catch(() => null)
+    void asked.then(m => { if (live) set(m) })
+    return () => { live = false }
+  }, [when])
+  return me
 }
 async function sendPicture(file: File, t: Ticket) {
   const form = new FormData()
@@ -42,16 +57,18 @@ async function sendPicture(file: File, t: Ticket) {
   return { key: t.key, format: data.format as string }
 }
 
-const MOST = 6, BIGGEST = 10 * 1024 * 1024
+const BIGGEST = 10 * 1024 * 1024
 type Item = { file: File; url: string }
 type Props = {
   open: boolean; onClose: () => void; cast: Cast[]; picks: string[]; onPicks: (p: string[]) => void
   contact: string; brand?: string; onBrand?: (b: string) => void
   /** Products they put in the bag or liked. */
   liked?: { slug: string; name: string }[]
+  /** On the account page, sending adds to what is already there. */
+  onSent?: (me: Me) => void
 }
 /** One short form: who they are, their products, and the models they want. */
-export function Enquiry({ open, onClose, cast, picks, onPicks, contact, brand: known, onBrand, liked = [] }: Props) {
+export function Enquiry({ open, onClose, cast, picks, onPicks, contact, brand: known, onBrand, liked = [], onSent }: Props) {
   const box = useRef<HTMLDialogElement>(null)
   const [own, setOwn] = useState(() => { try { return localStorage.getItem('brand') ?? '' } catch { return '' } })
   const [items, setItems] = useState<Item[]>([])
@@ -61,6 +78,9 @@ export function Enquiry({ open, onClose, cast, picks, onPicks, contact, brand: k
   const [busy, setBusy] = useState('')
   const [sent, setSent] = useState(false)
   const [over, setOver] = useState(false)
+  const [title, setTitle] = useState('')
+  const [claim, setClaim] = useState('')
+  const me = useMe(open), MOST = me ? 12 : 6
   const brand = known ?? own
   const setBrand = (b: string) => { onBrand ? onBrand(b) : setOwn(b); if (!onBrand) try { localStorage.setItem('brand', b) } catch { /* private window */ } }
   useEffect(() => {
@@ -78,20 +98,30 @@ export function Enquiry({ open, onClose, cast, picks, onPicks, contact, brand: k
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (busy) return
+    if (me && !items.length) { setProblem('Add at least one photo of a product.'); return }
     const website = new FormData(e.currentTarget).get('website')
     setProblem('')
     try {
       const files: { key: string; format: string }[] = []
       if (items.length) {
         setBusy('Sending pictures')
-        const { tickets } = await post('/files', { count: items.length }) as { tickets: Ticket[] }
+        const { tickets } = await ask(me ? '/account/files' : '/enquiries/files', { count: items.length }) as { tickets: Ticket[] }
         files.push(...await Promise.all(items.map((it, i) => sendPicture(it.file, tickets[i]!))))
       }
       setBusy('Sending')
-      await post('', { brand, contact: reach, message, website, link: linkCode(), files, models: picks, liked: liked.map(l => l.slug) })
+      if (me) {
+        setBusy('Getting them ready')
+        const words = [message, liked.length ? `Liked: ${liked.map(l => l.name).join(', ')}` : ''].filter(Boolean).join('\n')
+        onSent?.((await ask('/account/jobs', { title, message: words, files, models: picks })).me)
+      } else {
+        const done = await ask('/enquiries', { brand, contact: reach, message, website, link: linkCode(), files, models: picks, liked: liked.map(l => l.slug) })
+        setClaim(done.claim ?? '')
+        remember('join', JSON.stringify({ name: brand, contact: reach }))
+      }
       for (const it of items) URL.revokeObjectURL(it.url)
       setItems([])
       setMessage('')
+      setTitle('')
       setSent(true)
       box.current!.scrollTo(0, 0)
     } catch (err) { setProblem((err as Error).message) }
@@ -100,11 +130,13 @@ export function Enquiry({ open, onClose, cast, picks, onPicks, contact, brand: k
 
   return <dialog ref={box} className="drawer" aria-labelledby="ask-title" onClose={() => { onClose(); setSent(false); setProblem('') }}
     onClick={e => { if (e.target === e.currentTarget) box.current!.close() }}>
-    <div className="inner"><div className="top"><h2 id="ask-title">{sent ? 'Got it. Thank you.' : 'Send your product'}</h2><button type="button" onClick={() => box.current!.close()}>Close</button></div>
+    <div className="inner"><div className="top"><h2 id="ask-title">{sent ? 'Got it. Thank you.' : me ? 'Send products' : 'Send your product'}</h2><button type="button" onClick={() => box.current!.close()}>Close</button></div>
       {sent ? <div className="pitch">
-        <p>We’ll reply on {reach}.{chosen.length > 0 && ` You chose ${names(chosen)}.`}</p>
-        {contact && <a className="add" href={withText(contact, `Hi, this is ${brand}. I just sent you my products${chosen.length ? ` for ${names(chosen)}` : ''}.`)}>Message us now as well</a>}
-        <button type="button" className="plain" onClick={() => box.current!.close()}>Keep looking</button>
+        {me ? <p>You can follow {onSent ? 'it here' : 'it in your account'}, from the first picture to the downloads.</p>
+          : <p>We’ll reply on {reach}.{chosen.length > 0 && ` You chose ${names(chosen)}.`} Create an account to follow it here, see your pictures and download them.</p>}
+        {me ? !onSent && <a className="add" href="/account">Open your account</a> : claim && <a className="add" href={`/account?claim=${claim}`}>Create an account</a>}
+        {!me && contact && <a href={withText(contact, `Hi, this is ${brand}. I just sent you my products${chosen.length ? ` for ${names(chosen)}` : ''}.`)}>Message us as well</a>}
+        <button type="button" className="plain" onClick={() => box.current!.close()}>{onSent ? 'Close' : 'Keep looking'}</button>
       </div> : <form className="ask-form" onSubmit={submit}>
         <p>Send plain photos of your products. We’ll show them on the models you choose.</p>
         <fieldset><legend>Your products <span>up to {MOST}</span></legend>
@@ -120,13 +152,13 @@ export function Enquiry({ open, onClose, cast, picks, onPicks, contact, brand: k
           <div className="cast">{cast.map(c => { const on = picks.includes(c.slug); return <button type="button" key={c.slug} aria-pressed={on} onClick={() => onPicks(on ? picks.filter(p => p !== c.slug) : [...picks, c.slug])}>
             <span className="face"><img src={picture(c.face, 700)} alt="" loading="lazy" style={{ '--cx': `${-c.face.cx * 100}%` } as object} /></span>{c.name}</button> })}</div>
         </fieldset>
-        <label>Your brand<input value={brand} maxLength={24} required autoComplete="organization" onChange={e => setBrand(e.target.value)} /></label>
-        <label>WhatsApp number or email<input value={reach} maxLength={80} required placeholder="+233 24 000 0000" onChange={e => setReach(e.target.value)} /></label>
+        {me ? <label>Name this order <span>optional</span><input value={title} maxLength={60} placeholder="Summer dresses" onChange={e => setTitle(e.target.value)} /></label> : <><label>Your brand<input value={brand} maxLength={24} required autoComplete="organization" onChange={e => setBrand(e.target.value)} /></label>
+        <label>WhatsApp number or email<input value={reach} maxLength={80} required placeholder="+233 24 000 0000" onChange={e => setReach(e.target.value)} /></label></>}
         <label>Anything else <span>optional</span><textarea value={message} rows={3} maxLength={1000} onChange={e => setMessage(e.target.value)} /></label>
         <label className="trap" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
         <p className="problem" role="alert">{problem}</p>
         <button className="add" disabled={!!busy}>{busy || 'Send'}</button>
-        <p className="small">Only we see your photos and details, and we use them to reply to you. By sending, you confirm that you may use these photos, and you agree to our <a href="/terms" target="_blank">terms</a>.</p>
+        <p className="small">{me ? 'Only we see your photos.' : 'Only we see your photos and details, and we use them to reply to you.'} By sending, you confirm that you may use these photos, and you agree to our <a href="/terms" target="_blank">terms</a>.</p>
       </form>}
     </div>
   </dialog>

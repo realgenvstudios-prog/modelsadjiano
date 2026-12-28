@@ -535,21 +535,32 @@ const STAGE_SAYS = {
   final: 'They see clean pictures and can download the originals.',
 }
 const pageOf = c => `${location.origin}/client/${c.code}`
+const fresh = c => c.notes.filter(n => n.theirs && !n.seen).length
+const agreed = j => j.stage === 'preview' && j.results.length > 0 && j.results.every(r => r.status === 'approved')
+/** What is waiting for you with this client, most urgent first. */
+const todo = c => [
+  c.account?.asked && 'Forgot their password', ...c.jobs.filter(j => j.waiting).map(() => 'Sent new products'),
+  fresh(c) && count(fresh(c), 'new message'), asked(c) && `${count(asked(c), 'change')} asked`, ...c.jobs.filter(agreed).map(j => `Approved all of “${j.title}”`),
+].filter(Boolean)
 const asked = c => c.jobs.reduce((n, j) => n + (j.stage === 'preview' ? j.results.filter(r => r.status === 'change').length : 0), 0)
 const standing = j => {
   const n = j.results.length, ok = j.results.filter(r => r.status === 'approved').length, change = j.results.filter(r => r.status === 'change').length
   return !n ? 'No finished pictures yet' : j.stage === 'preview' ? ok === n ? `All ${n} approved` : `${ok} of ${n} approved${change ? `, ${count(change, 'change')} asked` : ''}` : count(n, 'finished picture')
 }
 function clientList() {
-  const waiting = state.clients.reduce((n, c) => n + asked(c), 0)
+  const waiting = state.clients.filter(c => todo(c).length).length
   $('tab-clients').textContent = waiting ? `Clients (${waiting})` : 'Clients'
-  $('client-list').innerHTML = state.clients.map(c => `<li data-id="${c.id}" class="${c.id === client ? 'now' : ''}"><button class="open" ${c.id === client ? 'aria-current="true"' : ''}><span><b>${esc(c.name)}</b><small>${c.closed ? 'Page closed' : c.jobs[0] ? `${STAGE[c.jobs[0].stage]}. ${standing(c.jobs[0])}` : 'No jobs yet'}</small></span></button></li>`).join('')
+  $('client-list').innerHTML = state.clients.map(c => `<li data-id="${c.id}" class="${c.id === client ? 'now' : ''}"><button class="open" ${c.id === client ? 'aria-current="true"' : ''}><span><b>${esc(c.name)}</b><small>${todo(c)[0] ? `<strong>${esc(todo(c)[0])}</strong>` : c.closed ? 'Page closed' : c.jobs[0] ? `${STAGE[c.jobs[0].stage]}. ${standing(c.jobs[0])}` : 'No jobs yet'}</small></span></button></li>`).join('')
 }
 /** The message that goes with the link, depending on how far the newest job is. */
 function news(c) {
-  const stage = c.jobs[0]?.stage ?? 'making', text = `Hi ${c.name}, ${stage === 'final' ? 'your pictures are ready to download' : stage === 'preview' ? 'your pictures are ready to check' : 'you can follow your pictures here'}: ${pageOf(c)}`
-  if (c.contact.includes('@')) return { label: 'Send by email', href: `mailto:${encodeURIComponent(c.contact).replace('%40', '@')}?subject=${encodeURIComponent('Your pictures')}&body=${encodeURIComponent(text)}` }
-  const digits = c.contact.replace(/\D/g, '').replace(/^00/, '')
+  const stage = c.jobs[0]?.stage ?? 'making', page = c.account ? `${location.origin}/account` : pageOf(c), text = `Hi ${c.name}, ${stage === 'final' ? 'your pictures are ready to download' : stage === 'preview' ? 'your pictures are ready to check' : 'you can follow your pictures here'}: ${page}`
+  return messageTo(c.account?.contact ?? c.contact, text, 'Your pictures')
+}
+/** Opens WhatsApp or email with the message written. */
+function messageTo(contact, text, subject) {
+  if (contact.includes('@')) return { label: 'Send by email', href: `mailto:${encodeURIComponent(contact).replace('%40', '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` }
+  const digits = contact.replace(/\D/g, '').replace(/^00/, '')
   // Without a country code WhatsApp can't find them, so it asks who to send it to.
   return { label: 'Send on WhatsApp', href: `https://wa.me/${digits && !digits.startsWith('0') ? digits : ''}?text=${encodeURIComponent(text)}` }
 }
@@ -559,21 +570,27 @@ const finished = (r, j) => `<li data-result="${r.id}"><a class="shot-link" href=
 <div class="shot-actions"><label class="swap"><input type="file" data-swap accept="image/png,image/webp,image/jpeg">Replace</label>${j.items.length ? `<select data-match aria-label="Flat lay for ${esc(r.name)}"><option value="">No flat lay</option>${j.items.map(i => `<option value="${i.id}" ${i.id === r.item ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>` : ''}<button class="danger" data-remove="results">Delete</button></div></li>`
 function clientEditor() {
   const c = state.clients.find(x => x.id === client), box = $('client-editor')
-  if (!c) { box.innerHTML = `<p class="none">${state.clients.length ? 'Choose a client.' : 'Add a client, or press “Make a client” on an enquiry. They get a private page to check and download their pictures.'}</p>`; return }
+  if (!c) { box.innerHTML = `<p class="none">${state.clients.length ? 'Choose a client.' : 'Add a client, or press “Make a client” on an enquiry. People who create an account on your site appear here too. They get a private page to check and download their pictures.'}</p>`; return }
   const send = news(c), local = /^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)
   box.innerHTML = `<div class="client-top"><div class="row"><button class="solid" id="c-copy">Copy their link</button><a href="${esc(send.href)}" target="_blank" rel="noopener">${send.label}</a><a href="${esc(pageOf(c))}" target="_blank">Open their page</a></div>
-<p class="hint">${c.closed ? 'Their page is closed.' : c.last ? `Opened ${c.opens > 1 ? `${c.opens} times` : 'once'}, last ${esc(when(c.last))}.` : 'Not opened yet.'}${!c.closed && c.closes ? ` Closes ${esc(when(c.closes))}.` : ''}</p>
+<p class="hint">${c.account ? 'Private link: ' : ''}${c.closed ? 'Their page is closed.' : c.last ? `Opened ${c.opens > 1 ? `${c.opens} times` : 'once'}, last ${esc(when(c.last))}.` : 'Not opened yet.'}${!c.closed && c.closes ? ` Closes ${esc(when(c.closes))}.` : ''}</p>
 ${local ? '<p class="warn">You are on your own computer, so this link won’t open for anyone else. Copy it from the admin on your live site.</p>' : ''}</div>
+${c.account ? `<section class="job"><div class="row jobs-top"><h2>Account</h2><button id="a-reset">New password link</button><button class="danger" id="a-delete">Remove account</button></div>
+<p class="hint">Signs in with <b>${esc(c.account.contact)}</b>. Joined ${esc(when(c.account.at))}${c.account.last ? `, last here ${esc(when(c.account.last))}` : ''}.</p>
+${c.account.asked ? `<p class="warn">They asked for a new password ${esc(when(c.account.asked))}. Press “New password link”, then send it to ${esc(c.account.contact)} and nowhere else.</p>` : ''}
+<div class="talk" role="log" aria-label="Messages">${c.notes.map(n => `<p class="${n.theirs ? '' : 'yours'}">${esc(n.body)}<small>${esc(when(n.at))}</small></p>`).join('') || '<p class="none">No messages yet.</p>'}</div>
+<form id="c-write"><label>Write to them<textarea rows="2" maxlength="1000" required placeholder="They read this in their account."></textarea></label><div class="row"><button class="solid">Send</button>${fresh(c) ? '<button type="button" id="c-read">Mark as read</button>' : ''}</div></form></section>` : ''}
 <div class="pair three"><label>Name<input id="c-name" maxlength="60" value="${esc(c.name)}"></label><label>WhatsApp or email<input id="c-contact" maxlength="80" placeholder="+233 24 000 0000" value="${esc(c.contact)}"></label>
-<label>Their page<select id="c-days"><option value="">${c.closes ? 'Change when it closes' : 'Stays open'}</option>${c.closes ? '<option value="open">Keep it open</option>' : ''}<option value="30">Close in 30 days</option><option value="60">Close in 60 days</option><option value="0">Close it now</option></select></label></div>
+<label>${c.account ? 'Their private link' : 'Their page'}<select id="c-days"><option value="">${c.closes ? 'Change when it closes' : 'Stays open'}</option>${c.closes ? '<option value="open">Keep it open</option>' : ''}<option value="30">Close in 30 days</option><option value="60">Close in 60 days</option><option value="0">Close it now</option></select></label></div>
 <div class="row jobs-top"><h2>Jobs</h2><button id="c-job">New job</button></div>
 ${c.jobs.map(j => { const loose = j.results.filter(r => r.item === null || !j.items.some(i => i.id === r.item)); return `<section class="job" data-job="${j.id}">
 <label>Job name<input data-title maxlength="60" value="${esc(j.title)}"></label>
-<div class="stages" role="group" aria-label="Stage">${Object.entries(STAGE).map(([k, v]) => `<button data-stage="${k}" aria-pressed="${k === j.stage}">${v}</button>`).join('')}</div>
-<p class="hint">${STAGE_SAYS[j.stage]} <b>${standing(j)}.</b></p>
+${j.waiting ? `<div class="row"><button class="solid" data-start>Start this job</button><p class="warn">Sent ${esc(when(j.at))}. Starting it tells them you’re on it.</p></div>` : ''}${j.models.length ? `<p><b>Models:</b> ${esc(j.models.join(', '))}</p>` : ''}${j.message ? `<p class="said">${esc(j.message)}</p>` : ''}
+<div class="stages" role="group" aria-label="Stage">${Object.entries(STAGE).map(([k, v]) => `<button data-stage="${k}" aria-pressed="${k === j.stage && !j.waiting}">${v}</button>`).join('')}</div>
+<p class="hint">${j.waiting ? 'They see that you have it and haven’t started.' : STAGE_SAYS[j.stage]} <b>${standing(j)}.</b></p>
 <div class="row">${adder(`/jobs/${j.id}/items`, 'Add flat lays')}${adder(`/jobs/${j.id}/results`, 'Add finished pictures')}</div>
 <p class="hint">Finished pictures named after a flat lay, such as “Red dress 2”, go beside it. You can move the others yourself.</p>
-${j.items.map(i => `<div class="match" data-item="${i.id}" data-send data-to="/jobs/${j.id}/results"><div class="was"><img loading="lazy" src="${state.media}${i.key}-700.webp" alt=""><input data-name aria-label="Flat lay name" maxlength="60" value="${esc(i.name)}"><button class="danger" data-remove="items">Delete</button></div>
+${j.items.map(i => `<div class="match" data-item="${i.id}" data-send data-to="/jobs/${j.id}/results"><div class="was"><img loading="lazy" src="${state.media}${i.key}-700.webp" alt=""><input data-name aria-label="Flat lay name" maxlength="60" value="${esc(i.name)}">${i.full ? `<a class="orig" href="${esc(i.full)}" target="_blank" rel="noopener">Open the original</a>` : ''}<button class="danger" data-remove="items">Delete</button></div>
 <ul>${j.results.filter(r => r.item === i.id).map(r => finished(r, j)).join('')}<li class="more">${adder(`/jobs/${j.id}/results`, 'Add', '', i.id)}</li></ul></div>`).join('')}
 ${loose.length ? `<div class="match"><div class="was"><p>${j.items.length ? 'Not matched to a flat lay' : 'Finished pictures'}</p></div><ul>${loose.map(r => finished(r, j)).join('')}</ul></div>` : ''}
 <div><button class="danger" data-remove="jobs">Delete this job</button></div></section>` }).join('') || '<p class="hint">No jobs yet.</p>'}
@@ -582,6 +599,17 @@ ${loose.length ? `<div class="match"><div class="was"><p>${j.items.length ? 'Not
   $('c-copy').onclick = async () => { try { await navigator.clipboard.writeText(pageOf(c)); say('Link copied') } catch { prompt('Copy this link', pageOf(c)) } }
   for (const k of ['name', 'contact']) $('c-' + k).onchange = e => change(() => api('PATCH', `/clients/${c.id}`, { [k]: e.target.value }))
   $('c-days').onchange = e => { const v = e.target.value; if (v !== '') change(() => api('PATCH', `/clients/${c.id}`, { days: v === 'open' ? null : +v })) }
+  if (c.account) {
+    $('c-write').onsubmit = e => { e.preventDefault(); change(() => api('POST', `/clients/${c.id}/messages`, { body: e.target.querySelector('textarea').value }), 'Sent') }
+    if ($('c-read')) $('c-read').onclick = () => change(() => api('POST', `/clients/${c.id}/seen`), 'Marked as read')
+    $('a-reset').onclick = async () => {
+      const r = await run(() => api('POST', `/accounts/${c.account.id}/reset`), 'Link made')
+      if (!r) return
+      const to = messageTo(c.account.contact, `Hi ${c.name}, choose a new password here. The link works once, for one day: ${r.url}`, 'Your new password')
+      $('a-reset').outerHTML = `<a class="solid" href="${esc(to.href)}" target="_blank" rel="noopener">${to.label}</a>`
+    }
+    $('a-delete').onclick = async () => { if (await sure(`Remove the account of ${c.name}? They can no longer sign in. Their jobs and pictures stay here, and their private link still works.`, 'Remove account')) change(() => api('DELETE', `/accounts/${c.account.id}`), 'Account removed') }
+  }
   $('c-job').onclick = () => change(() => api('POST', `/clients/${c.id}/jobs`, {}), 'Job added')
   $('c-delete').onclick = async () => {
     if (!await sure(`Delete ${c.name} with all their jobs and pictures? Their link stops working. This can't be undone.`)) return
@@ -594,7 +622,8 @@ $('client-editor').onclick = async e => {
   const b = e.target.closest('button'), job = +e.target.closest('[data-job]')?.dataset.job, redo = async (fn, done) => { const y = scrollY; await run(fn, done); clientList(); clientEditor(); scrollTo(0, y) }
   if (!b || !job) return
   const j = state.clients.flatMap(c => c.jobs).find(x => x.id === job)
-  if (b.dataset.stage && b.dataset.stage !== j.stage) {
+  if ('start' in b.dataset) await redo(() => api('PATCH', `/jobs/${job}`, { stage: 'making' }), 'Started. They can see it.')
+  else if (b.dataset.stage && (b.dataset.stage !== j.stage || j.waiting)) {
     const open = j.results.filter(r => r.status !== 'approved').length
     if (b.dataset.stage === 'final' && !await sure(`Make this job final? They can then download every picture in full quality.${j.stage === 'preview' && open ? ` ${count(open, 'picture')} not approved yet.` : ''} Best done once they have paid.`, 'Make it final')) return
     await redo(() => api('PATCH', `/jobs/${job}`, { stage: b.dataset.stage }), `Now: ${STAGE[b.dataset.stage]}`)

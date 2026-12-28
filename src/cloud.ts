@@ -75,6 +75,14 @@ export async function put(key: string, size: number, file: Buffer, type: 'upload
   await answer(await fetch(`${API}/v1_1/${NAME}/image/upload`, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) }))
 }
 
+/** Keeps a second original, for when a picture is copied somewhere else. */
+export async function putOriginal(key: string, file: Buffer) {
+  const { url, fields } = ticket(key), form = new FormData()
+  for (const [k, v] of Object.entries(fields)) form.append(k, v)
+  form.append('file', new Blob([new Uint8Array(file)]), 'original')
+  await answer(await fetch(url, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) }))
+}
+
 async function remove(type: 'upload' | 'private', ids: string[]) {
   const form = new URLSearchParams({ invalidate: 'true' })
   for (const id of ids) form.append('public_ids[]', id)

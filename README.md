@@ -27,6 +27,7 @@ Needs Node 22.18 or newer. Run `npm run build` after changing anything in `web/`
 - `web/Welcome.tsx` is the page a private link opens (`/for/<code>`). Links are made under Links in the admin, which shows when they were opened.
 - `web/Client.tsx` is a client's own page (`/client/<code>`): their flat lays, the finished pictures to approve or send back, and the downloads. Clients and jobs are under Clients in the admin, and `src/clients.ts` keeps them.
 - `web/tell.tsx` holds the small hints on phones for which way a page moves.
+- `web/Account.tsx` is where customers sign in (`/account`): they send products, follow each job, approve, download and write messages. Accounts, messages and new-password links are under Clients in the admin. No email service is needed.
 - `web/Enquiry.tsx` is the "Send your product" form. What people send lands under Enquiries in the admin.
 - Each product has switches for the store, the feed and the lookbook. The Store, Feed and Lookbook tabs also hold each page's wording and can hide the page.
 - `src/` is the server and `public/admin.*` the admin page.

@@ -129,3 +129,11 @@ select{min-height:44px;max-width:100%;padding:0 10px;border:1px solid #8b8b86;bo
 #c-write{display:grid;gap:10px}#c-write textarea{display:block;width:100%;margin-top:4px}.job>.said{padding:10px 12px;border-radius:4px;background:#eeeeec;white-space:pre-line;overflow-wrap:anywhere}
 #client-editor a.solid{text-decoration:none}.orig{min-height:40px;display:inline-flex;align-items:center;font-size:15px}
 #c-read{text-decoration:underline;text-underline-offset:.2em}
+.job-top{display:grid;grid-template-columns:auto minmax(0,1fr) 24px;align-items:center;gap:14px;width:100%;text-align:left;min-height:56px}.job-top svg{width:22px;fill:none;stroke:currentColor;stroke-width:1.75;transition:rotate .3s}.job.on .job-top svg{rotate:180deg}
+.job-name{display:grid;gap:2px}.job-name b{font-size:18px;overflow-wrap:anywhere}.job-name small{color:var(--soft);font-size:15px}.job-name strong{color:#8a3b00}
+.faces{display:flex}.faces img{width:42px;height:56px;border-radius:4px;background:#eeeeec;object-fit:contain;outline:2px solid #fff}.faces img+img{margin-left:-16px}
+.job:not(.on){padding-block:12px}.past-top{font-size:22px;margin-top:8px}#client-editor .talk{max-height:240px}
+.past summary{min-height:56px;display:flex;align-items:center;font-size:20px;font-weight:600;cursor:pointer}.past summary::after{content:"";width:8px;height:8px;margin:-4px 0 0 12px;border:solid;border-width:0 2px 2px 0;rotate:45deg}.past[open] summary::after{rotate:225deg;margin-top:4px}
+@media(max-width:700px){.faces img:nth-child(3){display:none}}
+.plain-top{grid-template-columns:minmax(0,1fr) 24px}.job-name small{overflow:hidden;text-overflow:ellipsis}#c-about .row button{text-decoration:underline;text-underline-offset:.2em}#c-about .solid{text-decoration:none!important}
+.job-top:hover{text-decoration:none!important}.job-top:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}

@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ask, recall, remember } from './Enquiry'
 import { load, ready } from './load'
 import { Arrow } from './parts'
@@ -7,11 +7,11 @@ import { lean, Tell, useTell } from './tell'
 import type { ClientData, ClientJob, Made, Piece } from './types'
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
-const several = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+export const several = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 export type Answer = (id: number, status: Made['status'], note?: string) => Promise<void>
 
 /** The small picture at once, then the sharp one. */
-function Pic({ p, big, alt }: { p: Piece; big?: boolean; alt: string }) {
+export function Pic({ p, big, alt }: { p: Piece; big?: boolean; alt: string }) {
   const [, again] = useState(0)
   useEffect(() => {
     if (!big || ready(p.big)) return
@@ -67,7 +67,7 @@ export function Client({ data }: { data: ClientData }) {
   </MotionConfig>
 }
 
-const about = (j: ClientJob) => {
+export const about = (j: ClientJob) => {
   const n = j.results.length, ok = j.results.filter(r => r.status === 'approved').length, change = j.results.filter(r => r.status === 'change').length
   if (j.waiting) return 'We have these. We’ll start on them soon.'
   if (j.stage === 'making') return 'We’re working on these. Your pictures will appear here.'
@@ -77,20 +77,28 @@ const about = (j: ClientJob) => {
   return ok + change ? `${ok + change} of ${n} checked. Open a picture to approve it or ask for a change.` : `${several(n, 'picture')} to check. Open one to approve it or ask for a change.`
 }
 
-export function Work({ j, base, alone, onOpen, children }: { j: ClientJob; base: string; alone: boolean; onOpen: (at: number) => void; children?: ReactNode }) {
+/** The downloads of a finished job, in as many parts as it needs. */
+export const Packs = ({ j, base }: { j: ClientJob; base: string }) => j.packs.length > 0 && <div className="packs">{j.packs.map((n, i) => <a key={i} className="add" href={`${base}/jobs/${j.id}/${i + 1}`} download>{j.packs.length > 1 ? `Download part ${i + 1} (${several(n, 'picture')})` : n > 1 ? `Download all ${n}` : 'Download'}</a>)}</div>
+
+/** Each flat lay with the pictures made from it. */
+export function Pieces({ j, base, onOpen }: { j: ClientJob; base: string; onOpen: (at: number) => void }) {
   const loose = j.results.filter(r => r.item === null)
   const shot = (r: Made) => <li key={r.id}><button className="shot" onClick={() => onOpen(j.results.indexOf(r))} aria-label={`Open ${r.name}`}>
     <span className="frame" style={{ background: r.edge || undefined }}><Pic p={r} alt="" /></span></button>
     {j.stage === 'preview' && <span className={`mark ${r.status}`}>{r.status === 'approved' ? 'Approved' : r.status === 'change' ? 'Change asked' : 'To check'}</span>}
     {j.stage === 'final' && <a href={`${base}/pictures/${r.id}`} download>Download</a>}</li>
-  return <section className="work" aria-label={j.title}>
-    <div className="work-top"><div>{!alone && <h2>{j.title}</h2>}<p className="lead" aria-live="polite">{about(j)}</p></div>
-      {j.packs.length > 0 && <div className="packs">{j.packs.map((n, i) => <a key={i} className="add" href={`${base}/jobs/${j.id}/${i + 1}`} download>{j.packs.length > 1 ? `Download part ${i + 1} (${several(n, 'picture')})` : n > 1 ? `Download all ${n}` : 'Download'}</a>)}</div>}</div>
-    {children}
+  return <>
     {j.items.map(i => { const made = j.results.filter(r => r.item === i.id); return <article key={i.id} className="piece"><h3>{i.name}</h3><ul className="made">
       <li className="was"><span className="frame flat-one" style={{ background: i.cutout ? undefined : i.edge }}><Pic p={i} alt={`${i.name}, your photo`} /></span><span className="mark">Your photo</span></li>
       {made.map(shot)}</ul></article> })}
     {loose.length > 0 && <article className="piece">{j.items.length > 0 && <h3>More pictures</h3>}<ul className="made">{loose.map(shot)}</ul></article>}
+  </>
+}
+
+function Work({ j, base, alone, onOpen }: { j: ClientJob; base: string; alone: boolean; onOpen: (at: number) => void }) {
+  return <section className="work" aria-label={j.title}>
+    <div className="work-top"><div>{!alone && <h2>{j.title}</h2>}<p className="lead" aria-live="polite">{about(j)}</p></div><Packs j={j} base={base} /></div>
+    <Pieces j={j} base={base} onOpen={onOpen} />
   </section>
 }
 

@@ -21,3 +21,12 @@
 @media(max-width:699px) and (min-height:501px){.bar nav a[href="/terms"]{display:none}}
 @media(max-width:359px) and (min-height:501px){.bar nav{gap:0 12px;font-size:15px}}
 .pitch>a.add{justify-content:center}
+.orders{display:grid;gap:12px;margin-top:clamp(16px,2.4vw,32px)}.orders>h2{font-size:clamp(22px,2.2vw,30px);letter-spacing:-.02em;font-weight:500;margin:8px 0 2px}.orders>.plain{min-height:44px}
+.order{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 16px;padding:14px;border-radius:10px;box-shadow:inset 0 0 0 1px #dcdcd8}
+.order-top{display:grid;grid-template-columns:auto minmax(0,1fr) 24px;align-items:center;gap:16px;width:100%;text-align:left;min-height:72px}
+.thumbs-3{display:flex}.thumbs-3>span{position:relative;width:54px;height:72px;overflow:hidden;border-radius:4px;background:var(--card);outline:2px solid #fff}.thumbs-3>span+span{margin-left:-22px}.thumbs-3 img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.thumbs-3 img.cut{padding:3px}
+.order-name{display:grid;gap:2px}.order-name b{font-size:19px;line-height:1.25;letter-spacing:-.01em;font-weight:600;overflow-wrap:anywhere}.order-name>span{color:var(--soft)}
+.fold{justify-self:end;transition:rotate .35s var(--ease)}.order.on .fold{rotate:180deg}
+.order .track,.order-in{grid-column:1/-1}.order .track{width:100%;margin-top:14px}.order-in{overflow:hidden}.order .packs .add{min-height:46px;padding:0 22px}.order .piece{margin-top:22px}.order .piece h3{font-size:16px}
+@media(hover:hover){.order-top:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}}
+@media(max-width:699px){.order>.packs{grid-column:1/-1;margin-top:12px}.order:not(.on)>.packs{display:none}.order .packs .add{flex:1;text-align:center}.order-top{gap:12px}.thumbs-3>span:nth-child(3){display:none}}

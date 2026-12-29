@@ -1,10 +1,12 @@
-import { MotionConfig, motion } from 'motion/react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { answered, Viewer, Work, type Answer } from './Client'
+import { about, answered, Packs, Pic, Pieces, several, Viewer, type Answer } from './Client'
 import { ask, Enquiry, recall, usePicks } from './Enquiry'
 import { Arrow, Rights } from './parts'
 import type { AccountData, ClientJob, Me } from './types'
 
+/** How many finished orders show before “Show all”. */
+const SHOWN = 6
 const STEPS = ['Sent', 'In progress', 'To check', 'Ready']
 const stepOf = (j: ClientJob) => j.waiting ? 0 : j.stage === 'making' ? 1 : j.stage === 'preview' ? 2 : 3
 const day = (at: string) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })
@@ -86,17 +88,21 @@ function Inside({ data, first }: { data: AccountData; first: Me }) {
   const read = () => { setTalking(true); if (fresh.length) void ask('/account/seen', {}).catch(() => {}) }
   const doneTalking = () => { setTalking(false); setMe(old => ({ ...old, notes: old.notes.map(n => n.theirs ? n : { ...n, seen: true }) })) }
   const shown = open && jobs.find(j => j.id === open.job)
+  // Finished orders become history. Of the others, the ones to look at are open, and so is an only one.
+  const active = jobs.filter(j => j.stage !== 'final').sort((a, b) => +(b.stage === 'preview') - +(a.stage === 'preview')), past = jobs.filter(j => j.stage === 'final')
+  const [turned, setTurned] = useState<Record<number, boolean>>({}), [all, setAll] = useState(false)
+  const card = (j: ClientJob) => { const on = turned[j.id] ?? (j.stage === 'preview' || (active.length === 1 && j.stage !== 'final'))
+    return <Order key={j.id} j={j} on={on} onTurn={() => setTurned({ ...turned, [j.id]: !on })} onOpen={at => setOpen({ job: j.id, at })} /> }
   return <>
     <main className="client account">
       <div className="account-top"><a href="/"><Arrow back />{site.name}</a><div><button onClick={() => setSettings(true)}>Password</button><button onClick={() => void ask('/account/out', {}).then(() => location.replace('/')).catch(() => {})}>Sign out</button></div></div>
       <h1>{me.name}</h1>
-      <p className="lead" aria-live="polite">{check ? `${check} picture${check === 1 ? '' : 's'} to check.` : jobs.length ? 'Everything you’ve sent us, newest first.' : 'Send plain photos of your products, and choose who wears them. You’ll follow each step here.'}</p>
+      <p className="lead" aria-live="polite">{check ? `${check} picture${check === 1 ? '' : 's'} to check.` : active.length ? `${several(active.length, 'order')} on the way.` : jobs.length ? 'Everything is finished. Send us more whenever you like.' : 'Send plain photos of your products, and choose who wears them. You’ll follow each step here.'}</p>
       <div className="account-acts"><button className="add" onClick={() => setSending(true)}>Send products</button><button className="add plainer" onClick={read}>Messages{fresh.length > 0 && <span className="unread">{fresh.length}<span className="sr"> new</span></span>}</button></div>
       {fresh.length > 0 && <motion.button className="newest" onClick={read} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>{fresh.at(-1)!.body}</motion.button>}
-      {jobs.map(j => <Work key={j.id} j={j} base="/account" alone={false} onOpen={at => setOpen({ job: j.id, at })}>
-        <ol className="track" aria-label="Progress">{STEPS.map((s, i) => <li key={s} className={i < stepOf(j) ? 'past' : i === stepOf(j) ? 'now' : ''} aria-current={i === stepOf(j) ? 'step' : undefined}>{s}</li>)}</ol>
-        <p className="told">Sent {day(j.at)}{j.models.length > 0 && `, for ${j.models.join(', ')}`}{j.message && <span>“{j.message}”</span>}</p>
-      </Work>)}
+      {active.length > 0 && <section className="orders" aria-label="Orders">{active.map(card)}</section>}
+      {past.length > 0 && <section className="orders"><h2>History</h2>{(all ? past : past.slice(0, SHOWN)).map(card)}
+        {past.length > SHOWN && !all && <button className="plain" onClick={() => setAll(true)}>Show all {past.length}</button>}</section>}
       <footer className="client-foot"><Rights name={site.name} /></footer>
     </main>
     {shown && <Viewer key={shown.id} j={shown} base="/account" start={open.at} onAnswer={answer} onClose={() => setOpen(null)} />}
@@ -104,6 +110,24 @@ function Inside({ data, first }: { data: AccountData; first: Me }) {
     <Drawer open={talking} title="Messages" onClose={doneTalking}><Talk me={me} onSent={setMe} /></Drawer>
     <Drawer open={settings} title="Change your password" onClose={() => setSettings(false)}><NewPassword /></Drawer>
   </>
+}
+
+/** One order as a card. It opens to show every picture. */
+function Order({ j, on, onTurn, onOpen }: { j: ClientJob; on: boolean; onTurn: () => void; onOpen: (at: number) => void }) {
+  const faces = (j.results.length ? j.results : j.items).slice(0, 3), final = j.stage === 'final'
+  return <article className={`order ${on ? 'on' : ''}`} aria-label={j.title}>
+    <button className="order-top" aria-expanded={on} onClick={onTurn}>
+      <span className="thumbs-3" aria-hidden="true">{faces.map(p => <span key={p.id} style={{ background: p.edge || undefined }}><Pic p={p} alt="" /></span>)}</span>
+      <span className="order-name"><b>{j.title}</b><span>{final ? `${several(j.results.length, 'picture')}, sent ${day(j.at)}` : about(j)}</span></span>
+      <svg className="fold" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+    </button>
+    {!final && <ol className="track" aria-label="Progress">{STEPS.map((s, i) => <li key={s} className={i < stepOf(j) ? 'past' : i === stepOf(j) ? 'now' : ''} aria-current={i === stepOf(j) ? 'step' : undefined}>{s}</li>)}</ol>}
+    {final && <Packs j={j} base="/account" />}
+    <AnimatePresence initial={false}>{on && <motion.div className="order-in" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: .4, ease: [.2, .75, .2, 1] }}>
+      {(!final || j.models.length > 0 || j.message) && <p className="told">{!final && `Sent ${day(j.at)}`}{j.models.length > 0 && `${final ? 'For' : ', for'} ${j.models.join(', ')}`}{j.message && <span>“{j.message}”</span>}</p>}
+      <Pieces j={j} base="/account" onOpen={onOpen} />
+    </motion.div>}</AnimatePresence>
+  </article>
 }
 
 function Drawer({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {

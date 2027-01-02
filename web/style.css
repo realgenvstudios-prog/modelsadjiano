@@ -97,3 +97,7 @@ dl{margin:0;display:grid;gap:7px}dl div{display:grid;grid-template-columns:84px 
 @keyframes drift{0%,100%{transform:none}45%{transform:translateX(5px)}}
 .looks ul{--l:#000;--r:#000}.looks .more-left{--l:#0000}.looks .more-right{--r:#0000}
 .looks .more-left,.looks .more-right{-webkit-mask:linear-gradient(90deg,var(--l),#000 32px calc(100% - 32px),var(--r));mask:linear-gradient(90deg,var(--l),#000 32px calc(100% - 32px),var(--r))}
+
+/* Holding a picture on a phone doesn't offer to save it, except on a customer's own pages. */
+img,a:has(img),button:has(img){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+:is(.client,.viewer) :is(img,a,button){-webkit-touch-callout:default;-webkit-user-drag:auto}

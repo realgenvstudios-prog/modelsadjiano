@@ -4,6 +4,7 @@ import { Account } from './Account'
 import { App } from './App'
 import { Client } from './Client'
 import { Feed } from './Feed'
+import { guard } from './guard'
 import { Lookbook } from './Lookbook'
 import { Store } from './Store'
 import { Welcome } from './Welcome'
@@ -34,6 +35,7 @@ try {
     void fetch('/seen', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, page, first: !seen.some(s => s.startsWith(`${code} `)) }) }).catch(() => {})
   }
 } catch { /* private window */ }
+guard()
 const show = (page: ReactNode) => createRoot(document.getElementById('root')!).render(<Safe>{page}</Safe>)
 if (data.page === 'store') show(<Store data={data} />)
 else if (data.page === 'feed') show(<Feed data={data} />)

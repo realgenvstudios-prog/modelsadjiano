@@ -9,6 +9,7 @@ A studio line-up for digital fashion models, with an admin page for uploading th
     npm start
 
 The site is at http://localhost:3114 and the admin page at http://localhost:3114/admin.
+Online it is at https://www.adjiano.com.
 Needs Node 22.18 or newer. Run `npm run build` after changing anything in `web/`.
 
 - `npm run dev` restarts on changes, `npm test` runs the tests, `npm run check` checks types.

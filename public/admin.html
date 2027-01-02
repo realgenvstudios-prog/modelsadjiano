@@ -31,27 +31,24 @@
     </section>
     <main id="editor" class="editor"></main>
   </div>
-  <div id="products" hidden>
-  <div class="page-set" id="store-set"></div>
-  <div class="cols">
-    <section aria-label="Products">
-      <label class="drop" id="flat-drop"><input type="file" id="new-flats" accept="image/png,image/webp,image/jpeg" multiple><b>Drop flat lays here</b><span>or choose them, as many as you like at once. Each one becomes a product, named after its file.</span></label>
-      <ol id="product-list" class="list"></ol>
-    </section>
-    <main id="product-editor" class="editor"></main>
-  </div>
+  <div id="products" class="feed" hidden>
+    <div class="page-set" id="store-set"></div>
+    <label class="drop" id="flat-drop"><input type="file" id="new-flats" accept="image/png,image/webp,image/jpeg" multiple><b>New product</b><span>Choose its flat lay, or several to add many products at once. You can also drop them here.</span></label>
+    <div class="finder"><div class="switches" id="product-shelves" role="group" aria-label="Show"></div><input id="product-find" type="search" placeholder="Find by name" aria-label="Find a product by name"></div>
+    <p class="hint" id="product-hint"></p>
+    <ul class="cards" id="product-list"></ul>
   </div>
   <div id="posts" class="feed" hidden>
     <div class="page-set" id="feed-set"></div>
-    <label class="drop" id="post-drop"><input type="file" id="new-posts" accept="image/png,image/webp,image/jpeg" multiple><b>Drop feed pictures here</b><span>or choose them, as many as you like at once. Livelier pictures work best: walking, sitting, outdoors, close up.</span></label>
+    <label class="drop" id="post-drop"><input type="file" id="new-posts" accept="image/png,image/webp,image/jpeg" multiple><b>New post</b><span>Choose one picture, or several for a carousel. You can also drop them here.</span></label>
     <p class="hint" id="post-hint"></p>
-    <ul class="shots" id="post-list"></ul>
+    <ul class="cards" id="post-list"></ul>
     <section id="feed-rest"></section>
   </div>
   <div id="book" class="feed" hidden>
     <div class="page-set" id="book-set"></div>
+    <button class="drop" id="new-style"><b>New style</b><span>Choose from your products, or bring a new flat lay.</span></button>
     <div id="book-list"></div>
-    <section id="book-rest"></section>
   </div>
   <div id="links" class="links" hidden>
     <form id="new-link"><label>Brand name<input id="link-brand" maxlength="24" placeholder="Ama Styles" required autocomplete="off"></label><button class="solid">Make their link</button></form>
@@ -87,6 +84,45 @@
   <button class="choice" id="one" value="one"><b>All the same person</b><span id="one-text"></span></button>
   <button class="choice" id="each" value="each"><b>All different people</b><span id="each-text"></span></button>
   <button value="" class="cancel">Cancel</button>
+</form></dialog>
+<dialog id="item" class="wide" aria-labelledby="item-title"><form id="item-form">
+  <h2 id="item-title" tabindex="-1"></h2>
+  <div id="item-body" class="window">
+    <div class="item-top"><div><span class="chip flatlay" id="item-flat"></span><label class="swap"><input type="file" id="item-file" accept="image/png,image/webp,image/jpeg">Change flat lay</label></div>
+    <div class="window"><label>Name<input id="item-name" maxlength="60"></label>
+    <div class="pair"><label>Price<input id="item-price" maxlength="20" placeholder="GH₵ 350"></label><label>Sizes<input id="item-sizes" maxlength="80" placeholder="S, M, L, XL"></label></div></div></div>
+    <section><h3>Who wears it</h3><p class="hint" id="item-worn-hint"></p><div class="wearers" id="item-worn"></div>
+      <div class="names" id="item-models" role="group" aria-label="Model"></div><p class="hint" id="item-hidden">This model is hidden from the site, so their pictures won't show.</p><div class="wearers" id="item-pool"></div></section>
+    <section><h3>Show it in</h3><div class="switches" id="item-in" role="group" aria-label="Show it in"></div><p class="hint" id="item-in-hint"></p></section>
+    <div class="pair" id="item-places"><label id="item-place-box">Place in the store<input id="item-place" type="number" inputmode="numeric" min="1"></label><label id="item-page-box">Place in its lookbook chapter<input id="item-page" type="number" inputmode="numeric" min="1"></label></div>
+    <label id="item-book">Size in the lookbook<select id="item-size"></select></label>
+    <label>About it<textarea id="item-note" rows="2" maxlength="400"></textarea></label>
+  </div>
+  <p id="item-say" class="warn" role="alert"></p>
+  <div class="row stick"><button class="solid" id="item-go"></button><button type="button" id="item-cancel">Cancel</button><a id="item-open" target="_blank">Open its page</a><button type="button" class="danger" id="item-delete">Delete product</button></div>
+</form></dialog>
+<dialog id="styles" class="wide" aria-labelledby="styles-title"><form id="styles-form">
+  <h2 id="styles-title" tabindex="-1">New style</h2>
+  <label class="pick"><input type="file" id="style-flat" accept="image/png,image/webp,image/jpeg" multiple>Bring a new flat lay</label>
+  <p id="styles-hint"></p>
+  <ul class="cards" id="styles-list"></ul>
+  <p id="styles-say" class="warn" role="alert"></p>
+  <div class="row stick"><button class="solid" id="styles-go"></button><button type="button" id="styles-cancel">Cancel</button></div>
+</form></dialog>
+<dialog id="post" class="wide" aria-labelledby="post-title"><form id="post-form">
+  <h2 id="post-title" tabindex="-1"></h2>
+  <div id="post-body">
+    <div id="post-own">
+      <ul id="post-pics"></ul>
+      <p id="post-count" role="status"></p>
+      <label class="pick"><input type="file" id="more-pics" accept="image/png,image/webp,image/jpeg" multiple><span id="post-add"></span></label>
+    </div>
+    <div id="post-product"><div id="post-face"></div><label>Opens with<select id="post-cover"></select></label></div>
+    <label>Caption<textarea id="post-caption" rows="3" maxlength="200"></textarea></label>
+    <div class="pair" id="post-spot"><label>Place in the feed<input id="post-place" type="number" inputmode="numeric" min="1"></label><label>Likes<input id="post-likes" type="number" inputmode="numeric" min="0" placeholder="Automatic"></label></div>
+  </div>
+  <p id="post-say" role="alert"></p>
+  <div class="row stick"><button class="solid" id="post-go"></button><button type="button" id="post-split"></button><button type="button" id="post-cancel">Cancel</button><button type="button" class="danger" id="post-remove"></button></div>
 </form></dialog>
 <dialog id="confirm"><form method="dialog"><p id="question"></p><div class="row"><button class="solid" id="yes" value="yes">Delete</button><button value="no">Keep</button></div></form></dialog>
 </body>

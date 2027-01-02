@@ -14,7 +14,9 @@ export type Product = { slug: string; name: string; price: string; note: string;
 export type Words = Record<'storeLine' | 'storeHint' | 'feedLine' | 'feedHint' | 'feedBio' | 'feedFollowers' | 'feedFollowing' | 'feedEndTitle' | 'feedEndText' | 'bookLine' | 'bookTitle' | 'bookHint' | 'bookEndTitle' | 'bookEndText', string>
 type Site = { name: string; contact: string; words: Words }
 export type StoreData = { page: 'store'; site: Site; open: string | null; products: Product[]; cast: Cast[] }
-export type Photo = Omit<Shot, 'kind' | 'label'> & { id: string; edge: string; caption: string; likes: number | null }
+type Pic = Omit<Shot, 'kind' | 'label'> & { edge: string }
+/** A post of their own pictures: the cover, and any more to swipe to. */
+export type Photo = Pic & { id: string; caption: string; likes: number | null; more: Pic[] }
 export type FeedData = { page: 'feed'; site: Site; open: string | null; order: string[]; photos: Photo[]; products: Product[]; cast: Cast[] }
 export type BookData = Omit<StoreData, 'page'> & { page: 'lookbook' }
 export type WelcomeData = { page: 'welcome'; site: { name: string; contact: string }; code: string; brand: string; doors: string[]; cast: Cast[]; products: Product[] }

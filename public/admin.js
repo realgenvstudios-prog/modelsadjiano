@@ -32,7 +32,7 @@ async function run(fn, done = 'Saved') {
   try { const r = await fn(); say(done); return r } catch (e) { say(e.message, true); return null }
 }
 /** Which half of the admin is showing. */
-let tab = 'models', product = null
+let tab = 'models'
 const model = () => state.models.find(m => m.id === current)
 const image = (i, size = 700) => `<img src="${state.media}${i.key}-${size}.webp" alt="" class="${i.cutout ? '' : 'photo'}" draggable="false">`
 
@@ -119,7 +119,7 @@ ${m.images.some(i => !i.cutout) ? '<p class="warn">An image here has no transpar
     li.querySelector('[data-swap]').onclick = () => place(id, KINDS[kind].other)
   }
 }
-const render = () => { list(); editor(); productList(); productEditor(); postList(); bookList(); pageSets(); linkList(); enquiryList(); clientList(); clientEditor() }
+const render = () => { list(); editor(); productList(); postList(); bookList(); pageSets(); linkList(); enquiryList(); clientList(); clientEditor() }
 
 function sure(question, yes = 'Delete') {
   $('question').textContent = question
@@ -188,7 +188,7 @@ async function toCloud(file, ticket) {
 let sending = false
 addEventListener('beforeunload', e => { if (sending) e.preventDefault() })
 /** Uploads files into groups, one per model. A file that can't be used is named, and the rest carry on. */
-async function send(files, groups) {
+async function send(files, groups, caption = '') {
   if (!files.length) return
   if (sending) { say('Wait for the last images to finish.', true); return }
   sending = true
@@ -221,7 +221,7 @@ async function send(files, groups) {
       await each(files.keys(), i => attempt(i, async () => {
         const format = await toCloud(files[i], tickets[i])
         done++
-        await steady('POST', '/posts', { key: tickets[i].key, format })
+        await steady('POST', '/posts', { files: [{ key: tickets[i].key, format }], caption })
         added++
       }))
       groups = []
@@ -240,10 +240,9 @@ async function send(files, groups) {
   } catch (e) { problems.push(e.message) }
   sending = false
   await api('GET', '/state').catch(() => {})
-  if (tab === 'posts' || tab === 'clients') {} else if (tab === 'products') { if (first.length) product = state.products.find(p => first.includes(p.id))?.id ?? product }
-  else if (first.length && !groups.some(g => g.id === current)) current = first[0]
+  if (tab === 'posts' || tab === 'clients' || tab === 'products') {} else if (first.length && !groups.some(g => g.id === current)) current = first[0]
   if (problems.length) say(`${added ? `Added ${count(added, 'image')}. ` : ''}${problems.join(' ')}`, true)
-  else say(`Added ${count(added, 'image')}`)
+  else say(tab === 'products' ? `Added ${count(added, 'product')}. Press each one to choose who wears it.` : `Added ${count(added, 'image')}`)
   render()
 }
 $('new-model').onclick = async () => {
@@ -255,64 +254,162 @@ $('new-model').onclick = async () => {
   $('f-name').select()
 }
 $('new-files').onchange = async e => { await addModels(e.target.files); e.target.value = '' }
-$('new-flats').onchange = async e => { await send([...e.target.files].sort(byName), 'products'); e.target.value = '' }
+$('new-flats').onchange = e => { const files = [...e.target.files]; e.target.value = ''; newProducts(files) }
 
 // Products: a flat lay, and the model images wearing it.
 const flatImage = (p, size = 700) => `<img src="${state.media}${p.key}-${size}.webp" alt="" class="${p.cutout ? '' : 'photo'}" draggable="false">`
+const lazy = html => html.replace('<img ', '<img loading="lazy" ')
+/** One picture in a grid. Press it to change it. */
+const card = ({ id, face, flat, n = '', badge = '', line, small = '', label }) => `<li data-id="${id}" draggable="true"><button class="card-post" aria-label="${esc(label)}"><span class="chip ${flat ? 'flatlay' : ''}">${lazy(face)}${badge ? `<i class="kind">${badge}</i>` : ''}</span>${n ? `<i class="nth">${n}</i>` : ''}<small><b>${esc(line)}</b>${esc(small)}</small></button></li>`
+/** The picture a product is known by: the model wearing it, or the flat lay until there is one. */
+function faceOf(p) {
+  const i = state.models.flatMap(m => m.images).find(i => i.id === p.looks[0])
+  return i ? { face: image(i) } : { face: flatImage(p), flat: true }
+}
+
+// The store: every product, and which of them still need something.
+const SHELVES = { all: ['All', () => true], store: ['In the store', p => isIn(p, 'store')], todo: ['Need a model', p => !p.looks.length], off: ['Not in the store', p => p.looks.length && !isIn(p, 'store')] }
+let onShelf = 'all'
 function productList() {
-  $('product-list').innerHTML = state.products.map((p, i) => `<li draggable="true" data-id="${p.id}" class="${p.id === product ? 'now' : ''}">
-<button class="open" ${p.id === product ? 'aria-current="true"' : ''}><span class="chip flatlay">${flatImage(p)}</span><span><b>${esc(p.name)}</b><small>${esc(places(p))}, ${count(p.looks.length, 'model image')}</small></span></button>
-<button class="move" data-move="-1" aria-label="Move ${esc(p.name)} earlier" ${i ? '' : 'disabled'}>↑</button>
-<button class="move" data-move="1" aria-label="Move ${esc(p.name)} later" ${i < state.products.length - 1 ? '' : 'disabled'}>↓</button></li>`).join('')
+  const all = state.products, find = $('product-find').value.trim().toLowerCase(), list = all.filter(p => SHELVES[onShelf][1](p) && p.name.toLowerCase().includes(find))
+  $('product-shelves').innerHTML = Object.entries(SHELVES).map(([k, [name, fits]]) => `<button data-shelf="${k}" aria-pressed="${k === onShelf}">${name} <small>${all.filter(fits).length}</small></button>`).join('')
+  $('product-hint').textContent = !all.length ? 'No products yet.' : !list.length ? 'Nothing here.' : onShelf === 'todo' ? 'Press one to choose which model is wearing it. Then it can go in the store.' : 'Press one to change it, or drag it to move it.'
+  const inStore = all.filter(p => isIn(p, 'store'))
+  $('product-list').innerHTML = list.map(p => card({ id: p.id, ...faceOf(p), n: inStore.indexOf(p) + 1, badge: !p.looks.length ? 'Needs a model' : isIn(p, 'store') ? '' : 'Not in store', line: p.name, small: p.price || 'No price', label: `Change ${p.name}` })).join('')
 }
-const wearer = (m, i, on) => `<button data-look="${i.id}" aria-pressed="${on}" title="${esc(m.name)}" aria-label="${esc(m.name)}${i.label ? `, ${esc(i.label)}` : ''}"><img loading="lazy" src="${state.media}${i.key}-700.webp" alt="" class="${i.cutout ? '' : 'photo'}" style="--cx:${-i.cx * 100}%"></button>`
-function productEditor() {
-  const p = state.products.find(x => x.id === product), box = $('product-editor')
-  if (!p) { box.innerHTML = `<p class="none">${state.products.length ? 'Choose a product to edit.' : 'Drop your flat lays on the left to add your first products.'}</p>`; return }
-  const all = state.models.flatMap(m => m.images.map(i => ({ m, i }))), worn = p.looks.map(id => all.find(x => x.i.id === id)).filter(Boolean)
-  box.innerHTML = `<div class="preview flatlay">${flatImage(p, 1800)}</div>
-<div class="fields">
-<div class="row live"><div class="switches" role="group" aria-label="Show it in">${PLACES.map(([k, where, label]) => `<button data-place="${k}" aria-pressed="${isIn(p, where)}" ${worn.length ? '' : 'disabled'}>${label}</button>`).join('')}</div>${isIn(p, 'store') ? `<a href="/store/${esc(p.slug)}" target="_blank">Open its page</a>` : `<span>${worn.length ? places(p) === 'Hidden' ? 'Hidden. Press where it should show.' : '' : 'Choose who wears it below, then where it shows.'}</span>`}</div>
-<label>Name<input id="p-name" maxlength="60" value="${esc(p.name)}"></label>
-<div class="pair"><label>Price<input id="p-price" maxlength="20" placeholder="GH₵ 350" value="${esc(p.price)}"></label>
-<label>Sizes<input id="p-sizes" maxlength="80" placeholder="S, M, L, XL" value="${esc(p.sizes)}"></label></div>
-<label>About it<textarea id="p-note" rows="2" maxlength="400">${esc(p.note)}</textarea></label>
-<section><h2>Worn by</h2><p class="hint">${worn.length ? 'The first one is the photo in the store. Press another to put it first.' : 'Nobody yet. Tick every image below where a model is wearing this piece.'}</p>
-<div class="wearers" id="chosen">${worn.map(({ m, i }, n) => wearer(m, i, !n)).join('')}</div></section>
-<section id="pool"><h2>Choose who wears it</h2><p class="hint">Press an image to tick it, and again to untick it.</p>
-${state.models.filter(m => m.images.length).map(m => `<h3>${esc(m.name)}${m.published ? '' : ' (hidden, so not shown in the store)'}</h3><div class="wearers">${[...m.images].sort((a, b) => (a.kind === 'pose') - (b.kind === 'pose')).map(i => wearer(m, i, p.looks.includes(i.id))).join('')}</div>`).join('')}</section>
-<div class="row"><label class="pick"><input type="file" id="p-flat" accept="image/png,image/webp,image/jpeg">Replace the flat lay</label><button class="danger" id="p-delete">Delete ${esc(p.name)}</button></div>
-</div>`
-  const change = async (fn, done) => { const y = scrollY; await run(fn, done); productList(); productEditor(); scrollTo(0, y) }
-  for (const k of ['name', 'price', 'sizes', 'note']) $('p-' + k).onchange = async e => { await run(() => api('PATCH', `/products/${p.id}`, { [k]: e.target.value })); productList() }
-  for (const b of box.querySelectorAll('[data-place]')) b.onclick = () => change(() => api('PATCH', `/products/${p.id}`, { [b.dataset.place]: b.getAttribute('aria-pressed') !== 'true' }), 'Saved')
-  const looks = ids => change(() => api('PUT', `/products/${p.id}/looks`, { ids }))
-  $('chosen').onclick = e => { const id = +e.target.closest('[data-look]')?.dataset.look; if (id && id !== p.looks[0]) looks([id, ...p.looks.filter(x => x !== id)]) }
-  $('pool').onclick = e => { const id = +e.target.closest('[data-look]')?.dataset.look; if (id) looks(p.looks.includes(id) ? p.looks.filter(x => x !== id) : [...p.looks, id]) }
-  $('p-flat').onchange = async e => {
-    const file = e.target.files[0]
-    if (!file) return
-    await change(async () => {
-      const { tickets: [t] } = await api('POST', '/uploads', { count: 1 })
-      await api('PUT', `/products/${p.id}/flat`, { key: t.key, format: await toCloud(file, t) })
+$('product-shelves').onclick = e => { const k = e.target.closest('[data-shelf]')?.dataset.shelf; if (k) { onShelf = k; productList(); document.querySelector(`[data-shelf=${k}]`).focus() } }
+$('product-find').oninput = () => productList()
+$('product-list').onclick = e => { const id = +e.target.closest('[data-id]')?.dataset.id; if (id) openItem(id) }
+
+// One window makes a product and changes it, wherever it is opened from. Nothing is kept until Save is pressed.
+let item = null
+const tellItem = text => { $('item-say').textContent = text }
+const FIELDS = ['name', 'price', 'sizes', 'note']
+const itemNow = () => JSON.stringify([FIELDS.map(k => $(`item-${k}`).value), item.looks, item.in, $('item-size').value, $('item-place').value, $('item-page').value, !!item.file])
+/** Opens a product, or a new one made from a flat lay. `into` is the page a new one starts on. */
+function openItem(id, file = null, into = ['store', 'feed', 'book']) {
+  const p = id ? state.products.find(x => x.id === id) : null
+  if (id && !p) return
+  if (file && !usable(file)) return say(`${file.name} can't be used. Flat lays must be PNG, JPG or WebP, up to 10 MB each.`, true)
+  item = { id, p, file, url: file && URL.createObjectURL(file), looks: [...p?.looks ?? []], into, in: Object.fromEntries(PLACES.map(([, w]) => [w, p ? isIn(p, w) : into.includes(w)])), fresh: !p?.looks.length }
+  // Something nobody wears yet goes live once a model is chosen, unless it is switched off first.
+  if (p && item.fresh) for (const w of into) item.in[w] = true
+  item.who = state.models.find(m => m.images.some(i => i.id === item.looks[0]))?.id ?? state.models.find(m => m.images.length)?.id
+  $('item-title').textContent = p ? 'Change product' : 'New product'
+  for (const k of FIELDS) $(`item-${k}`).value = p ? p[k] : k === 'name' ? fileTitle(file).slice(0, 60) : ''
+  $('item-size').innerHTML = Object.entries(SIZE).map(([k, v]) => `<option value="${k}" ${k === p?.book_size ? 'selected' : ''}>${v}</option>`).join('')
+  const sold = state.products.filter(x => isIn(x, 'store')), chapter = p && chapters().find(([, s]) => s.some(x => x.p.id === id))
+  item.place = p ? sold.indexOf(p) + 1 : 0
+  item.page = chapter ? chapter[1].findIndex(x => x.p.id === id) + 1 : 0
+  $('item-place').value = item.place || ''; $('item-place').max = sold.length
+  $('item-page').value = item.page || ''; $('item-page').max = chapter?.[1].length ?? 1
+  $('item-delete').hidden = !p
+  tellItem('')
+  drawItem()
+  item.before = itemNow()
+  $('item').showModal()
+  $('item-title').focus({ preventScroll: true })
+  $('item').scrollTop = 0
+}
+function drawItem() {
+  const { p, looks, who, file, url } = item, all = new Map(state.models.flatMap(m => m.images.map(i => [i.id, { m, i }]))), worn = looks.map(id => all.get(id)).filter(Boolean), m = state.models.find(x => x.id === who)
+  $('item-flat').innerHTML = file ? `<img src="${url}" alt="" draggable="false">` : flatImage(p)
+  $('item-worn').innerHTML = worn.map(({ m, i }, n) => wearer(m, i, !n)).join('')
+  $('item-worn-hint').textContent = !worn.length ? 'Nobody yet. Press the pictures below where a model is wearing it.' : worn.length > 1 ? 'The ticked one shows first. Press another to put it first.' : 'This picture shows in the store.'
+  $('item-models').innerHTML = state.models.filter(x => x.images.length).map(x => { const n = x.images.filter(i => looks.includes(i.id)).length; return `<button type="button" data-who="${x.id}" aria-pressed="${x.id === who}">${esc(x.name)}${n ? ` <small>${n}</small>` : ''}</button>` }).join('')
+  $('item-pool').innerHTML = m ? [...m.images].sort((a, b) => (a.kind === 'pose') - (b.kind === 'pose')).map(i => wearer(m, i, looks.includes(i.id))).join('') : ''
+  $('item-hidden').hidden = !m || m.published
+  $('item-in').innerHTML = PLACES.map(([, w, label]) => `<button type="button" data-in="${w}" aria-pressed="${!!worn.length && item.in[w]}" ${worn.length ? '' : 'disabled'}>${label}</button>`).join('')
+  $('item-in-hint').textContent = !worn.length ? 'Choose who wears it first. Until then it stays hidden.' : PLACES.some(([, w]) => item.in[w]) ? '' : 'Hidden from visitors.'
+  $('item-book').hidden = !(worn.length && item.in.book)
+  $('item-page-box').hidden = !item.page
+  $('item-place-box').hidden = !(item.place && item.in.store)
+  $('item-open').hidden = !(p && p.published && worn.length)
+  if (p) $('item-open').href = `/store/${p.slug}`
+  $('item-go').textContent = p ? 'Save' : 'Add product'
+}
+async function leaveItem(ask = true) {
+  if (!item || item.busy) return
+  if (ask && (!item.id || item.before !== itemNow()) && !await sure(item.id ? 'Close without saving your changes?' : 'Close without adding this product?', 'Close')) return
+  if (item.url) URL.revokeObjectURL(item.url)
+  item = null
+  $('item').close()
+}
+/** The ids with one moved to a place, counted among those in `seen`. */
+const placedAt = (ids, seen, id, n) => { const others = seen.filter(x => x !== id); return moved(ids, id, others[n - 1] ?? (others.length ? ids[ids.indexOf(others.at(-1)) + 1] : undefined)) }
+async function saveItem() {
+  if (item.busy) return
+  if (sending) return tellItem('Wait for the last images to finish.')
+  const d = item, go = $('item-go'), val = Object.fromEntries(FIELDS.map(k => [k, $(`item-${k}`).value.trim()])), size = $('item-size').value, place = +$('item-place').value, page = +$('item-page').value
+  if (!val.name) { tellItem('Give it a name first.'); $('item-name').focus(); return }
+  d.busy = sending = true
+  $('item-body').inert = true
+  tellItem('')
+  go.textContent = d.file ? 'Sending the picture' : 'Saving'
+  try {
+    if (d.file) {
+      const { tickets: [t] } = await steady('POST', '/uploads', { count: 1 }), sent = { key: t.key, format: await toCloud(d.file, t) }
+      if (d.id) await api('PUT', `/products/${d.id}/flat`, sent)
+      else d.id = (await steady('POST', '/products', { ...sent, name: val.name })).added
+      // From here it exists, so trying again carries on instead of adding it twice.
+      d.file = null
       await api('GET', '/state')
-    }, 'Flat lay replaced')
-  }
-  $('p-delete').onclick = async () => {
-    if (!await sure(`Delete ${p.name} and its flat lay? The model images stay. This can't be undone.`)) return
-    if (await run(() => api('DELETE', `/products/${p.id}`), 'Deleted')) product = null
-    render()
-  }
+      d.p = state.products.find(x => x.id === d.id)
+    }
+    const at = `/products/${d.id}`, on = w => !!d.looks.length && d.in[w], looks = async () => { if (d.looks.join() !== d.p.looks.join()) await api('PUT', `${at}/looks`, { ids: d.looks }) }
+    if (d.looks.length) await looks()
+    await api('PATCH', at, { ...val, book_size: size, ...(PLACES.some(([, w]) => on(w) !== isIn(d.p, w)) && Object.fromEntries(PLACES.map(([k, w]) => [k, on(w)]))) })
+    if (!d.looks.length) await looks()
+    if (d.place && place && place !== d.place && on('store')) await api('PUT', '/order/products', { ids: placedAt(state.products.map(x => x.id), state.products.filter(x => isIn(x, 'store')).map(x => x.id), d.id, place) })
+    if (d.page && page && page !== d.page && on('book')) {
+      const all = chapters().map(([, s]) => s.map(x => x.p.id)), c = all.find(c => c.includes(d.id))
+      if (c) { c.splice(c.indexOf(d.id), 1); c.splice(Math.max(0, page - 1), 0, d.id); await api('PUT', '/order/book', { ids: all.flat().map(x => `product-${x}`) }) }
+    }
+    const added = $('item-title').textContent === 'New product', where = PLACES.filter(([, w]) => on(w)).map(x => x[2])
+    d.busy = false
+    leaveItem(false)
+    say(`${added ? 'Added' : 'Saved'}. ${where.length ? `Showing in: ${where.join(', ')}` : 'Hidden from visitors'}`)
+    shelves()
+  } catch (e) { tellItem(`${e.message} Nothing was lost, so you can press the button again.`) }
+  d.busy = sending = false
+  $('item-body').inert = false
+  if (item) drawItem()
 }
-dragOrder($('product-list'), 'li[data-id]', async (id, before) => { await run(() => api('PUT', '/order/products', { ids: moved(state.products.map(p => p.id), +id, before && +before) })); productList() })
-$('product-list').addEventListener('click', async e => {
-  const id = +e.target.closest('li')?.dataset.id, move = e.target.closest('[data-move]')
-  if (!id) return
-  if (!move) { if (e.target.closest('.open')) { product = id; productList(); productEditor() } return }
-  const ids = state.products.map(p => p.id), i = ids.indexOf(id), j = i + +move.dataset.move
-  ;[ids[i], ids[j]] = [ids[j], ids[i]]
-  await run(() => api('PUT', '/order/products', { ids })); productList()
-})
+/** Draws every grid again, without moving the page. */
+const shelves = () => stay(async () => { productList(); postList(); bookList() })
+$('item-form').onsubmit = e => { e.preventDefault(); saveItem() }
+$('item-cancel').onclick = () => leaveItem()
+$('item').oncancel = e => { if (e.target !== $('item')) return; e.preventDefault(); leaveItem() }
+$('item').onclose = () => { if (!$('item').open) item = null }
+const again = (box, pick) => { drawItem(); $(box).querySelector(pick)?.focus({ preventScroll: true }) }
+$('item-models').onclick = e => { const id = +e.target.closest('[data-who]')?.dataset.who; if (id) { item.who = id; again('item-models', `[data-who="${id}"]`) } }
+$('item-pool').onclick = e => { const id = +e.target.closest('[data-look]')?.dataset.look; if (id) { item.looks = item.looks.includes(id) ? item.looks.filter(x => x !== id) : [...item.looks, id]; again('item-pool', `[data-look="${id}"]`) } }
+$('item-worn').onclick = e => { const id = +e.target.closest('[data-look]')?.dataset.look; if (id) { item.looks = [id, ...item.looks.filter(x => x !== id)]; again('item-worn', `[data-look="${id}"]`) } }
+$('item-in').onclick = e => { const w = e.target.closest('[data-in]')?.dataset.in; if (w) { item.in[w] = !item.in[w]; again('item-in', `[data-in=${w}]`) } }
+const usable = f => /^image\/(png|jpeg|webp)$/.test(f.type) && f.size <= BIGGEST
+const swapFlat = file => {
+  if (!usable(file)) return tellItem(`${file.name} can't be used. Flat lays must be PNG, JPG or WebP, up to 10 MB each.`)
+  if (item.url) URL.revokeObjectURL(item.url)
+  item.file = file; item.url = URL.createObjectURL(file); tellItem(''); drawItem()
+}
+$('item-file').onchange = e => { if (e.target.files[0]) swapFlat(e.target.files[0]); e.target.value = '' }
+$('item-delete').onclick = async () => {
+  const { p } = item
+  if (!await sure(`Delete ${p.name} and its flat lay? It leaves the store, feed and lookbook. The model pictures stay. This can't be undone.`)) return
+  leaveItem(false)
+  await run(() => api('DELETE', `/products/${p.id}`), 'Deleted')
+  shelves()
+}
+/** One flat lay opens a new product to fill in. Several are added together, to be finished one by one. */
+async function newProducts(fileList, into) {
+  const files = [...fileList].sort(byName)
+  if (files.length < 2) { if (files[0]) openItem(null, files[0], into); return }
+  onShelf = 'todo'
+  $('product-find').value = ''
+  openTab('products')
+  await send(files, 'products')
+}
+const wearer = (m, i, on) => `<button type="button" data-look="${i.id}" aria-pressed="${on}" title="${esc(m.name)}" aria-label="${esc(m.name)}${i.label ? `, ${esc(i.label)}` : ''}"><img loading="lazy" src="${state.media}${i.key}-700.webp" alt="" class="${i.cutout ? '' : 'photo'}" style="--cx:${-i.cx * 100}%"></button>`
 // Where products show, and the wording of the three example pages.
 const PLACES = [['published', 'store', 'Store'], ['in_feed', 'feed', 'Feed'], ['in_book', 'book', 'Lookbook']]
 const isIn = (p, where) => where === 'store' ? p.published : (where === 'feed' ? p.in_feed : p.in_book) ?? p.published
@@ -359,42 +456,161 @@ function rest(box, where, page) {
   const all = shots(), out = state.products.filter(p => !isIn(p, where) && wornBy(p, all).length)
   $(box).innerHTML = out.length ? `<h2>Not in the ${page}</h2><p class="hint">Press one to add it.</p><div class="wearers">${out.map(p => `<button data-add="${p.id}" title="${esc(p.name)}" aria-label="Add ${esc(p.name)}">${flatImage(p)}</button>`).join('')}</div>` : ''
 }
-const adding = (box, key, redraw) => { $(box).onclick = async e => { const id = e.target.closest('[data-add]')?.dataset.add; if (id) { await run(() => api('PATCH', `/products/${id}`, { [key]: true }), 'Added'); redraw(); productList(); productEditor() } } }
+const adding = (box, key, redraw) => { $(box).onclick = async e => { const id = e.target.closest('[data-add]')?.dataset.add; if (id) { await run(() => api('PATCH', `/products/${id}`, { [key]: true }), 'Added'); redraw(); productList(); bookList() } } }
 const stay = async fn => { const y = scrollY; await fn(); scrollTo(0, y) }
 
 // The feed: your own pictures and one post for each product, in any order.
 const COVER = { '': 'Automatic', close: 'Close up', full: 'Full length', group: 'Several models', flat: 'Flat lay' }
+/** The post behind an id such as "photo-3" or "product-8", and the picture it opens with. */
+function postOf(id, all = shots()) {
+  const [kind, num] = id.split('-'), own = kind === 'photo' ? state.posts.find(p => p.id === +num) : null, p = kind === 'product' ? state.products.find(p => p.id === +num) : null
+  if (!own && !p) return null
+  const face = p && p.feed_cover !== 'flat' ? wornBy(p, all)[0]?.i : null
+  return { own, p, flat: !!p && !face, face: own ? image(own) : face ? image(face) : flatImage(p), caption: own ? own.caption : p.feed_caption || p.name }
+}
 function postList() {
   if (!state.lists) return
   const all = shots(), ids = state.lists.feed
-  $('post-hint').textContent = `${count(ids.length, 'post')}, in this order. Drag one, or type its place. Product posts open with the picture you choose.`
+  $('post-hint').textContent = ids.length ? `${count(ids.length, 'post')}, in the order visitors see them. Press one to change it, or drag it to move it.` : 'Nothing in the feed yet.'
   $('post-list').innerHTML = ids.map((id, n) => {
-    const [kind, num] = id.split('-'), own = kind === 'photo' && state.posts.find(p => p.id === +num), p = !own && state.products.find(p => p.id === +num)
-    if (!own && !p) return ''
-    const face = p && (p.feed_cover === 'flat' ? null : wornBy(p, all)[0]?.i)
-    return `<li data-id="${id}"><span class="chip ${p && !face ? 'flatlay' : ''}" draggable="true" title="Drag to move">${own ? image(own) : face ? image(face) : flatImage(p)}</span>
-${mover(n + 1, ids.length)}<textarea rows="2" aria-label="Caption" placeholder="${esc(p ? p.name : 'Caption')}" maxlength="200">${esc(own ? own.caption : p.feed_caption)}</textarea>
-${p ? `<label>Opens with<select data-cover>${Object.entries(COVER).map(([k, v]) => `<option value="${k}" ${k === p.feed_cover ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
-<label>Likes<input data-likes type="number" inputmode="numeric" min="0" placeholder="Automatic" value="${(own ? own.likes : p.feed_likes) ?? ''}"></label>
-<button class="danger" data-remove>${own ? 'Delete' : 'Take out of the feed'}</button></li>`
+    const post = postOf(id, all)
+    if (!post) return ''
+    const many = post.own?.more.length ? `${post.own.more.length + 1} pictures` : ''
+    return card({ id, face: post.face, flat: post.flat, n: n + 1, badge: many, line: post.caption || 'No caption', label: `Change post ${n + 1}${post.caption ? `, ${post.caption}` : ''}` })
   }).join('')
   rest('feed-rest', 'feed', 'feed')
 }
 const feedOrder = ids => stay(async () => { await run(() => api('PUT', '/order/feed', { ids })); postList() })
-$('post-list').onchange = e => {
-  const id = e.target.closest('[data-id]').dataset.id, [kind, num] = id.split('-'), product = kind === 'product', send = patch => run(() => api('PATCH', `/${product ? 'products' : 'posts'}/${num}`, patch)), t = e.target
-  if (t.matches('[data-spot]')) { const left = state.lists.feed.filter(x => x !== id); left.splice(Math.max(0, (+t.value || 1) - 1), 0, id); feedOrder(left) }
-  else if (t.matches('[data-cover]')) stay(async () => { await send({ feed_cover: t.value }); postList() })
-  else if (t.matches('[data-likes]')) send({ [product ? 'feed_likes' : 'likes']: t.value })
-  else if (t.matches('textarea')) send({ [product ? 'feed_caption' : 'caption']: t.value })
+$('post-list').onclick = e => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) openPost(id) }
+
+// One window makes a post and changes it. `draft` is what it holds until it is posted or saved.
+const MOST = 10
+let draft = null, picked = 0
+const tellPost = (text, bad = false) => { $('post-say').textContent = text; $('post-say').className = bad ? 'warn' : '' }
+const changed = () => !!draft && (draft.pics.some(p => p.file) || draft.before !== snapshot())
+const snapshot = () => JSON.stringify([draft.pics.map(p => p.id), $('post-caption').value, $('post-place').value, $('post-likes').value, $('post-cover').value])
+function openPost(id, files = []) {
+  const post = id ? postOf(id) : null
+  if (id && !post) return
+  const { own, p } = post ?? {}, n = id ? state.lists.feed.indexOf(id) + 1 : 1
+  draft = { id, own, p, n, pics: own ? [own, ...own.more].map(i => ({ id: i.key, html: image(i) })) : [] }
+  $('post-title').textContent = id ? 'Change post' : 'New post'
+  $('post-own').hidden = !!p
+  $('post-product').hidden = !p
+  if (p) $('post-face').innerHTML = `<span class="chip ${post.flat ? 'flatlay' : ''}">${post.face}</span><p>Made from <b>${esc(p.name)}</b>. Visitors swipe through the flat lay and the models wearing it. <button type="button" id="post-goto">Change the product</button></p>`
+  $('post-cover').innerHTML = Object.entries(COVER).map(([k, v]) => `<option value="${k}" ${k === p?.feed_cover ? 'selected' : ''}>${v}</option>`).join('')
+  $('post-caption').value = own ? own.caption : p?.feed_caption ?? ''
+  $('post-caption').placeholder = p ? p.name : ''
+  $('post-spot').hidden = !id
+  $('post-place').value = n
+  $('post-place').max = state.lists.feed.length
+  $('post-likes').value = (own ? own.likes : p?.feed_likes) ?? ''
+  $('post-remove').hidden = !id
+  $('post-remove').textContent = p ? 'Take out of the feed' : 'Delete post'
+  tellPost('')
+  draft.before = snapshot()
+  addPics(files)
+  $('post').showModal()
+  $('post-title').focus({ preventScroll: true })
+  $('post').scrollTop = 0
 }
-$('post-list').onclick = async e => {
-  if (!e.target.closest('[data-remove]')) return
-  const [kind, num] = e.target.closest('[data-id]').dataset.id.split('-')
-  if (kind === 'photo') { if (!await sure("Delete this picture from the feed? This can't be undone.")) return; await run(() => api('DELETE', `/posts/${num}`), 'Deleted') }
-  else await run(() => api('PATCH', `/products/${num}`, { in_feed: false }), 'Taken out of the feed')
-  stay(async () => { postList(); productList(); productEditor() })
+function addPics(files) {
+  const good = [...files].filter(f => /^image\/(png|jpeg|webp)$/.test(f.type) && f.size <= BIGGEST), bad = [...files].filter(f => !good.includes(f))
+  for (const file of good.sort(byName)) { const url = URL.createObjectURL(file); draft.pics.push({ id: `new${++picked}`, file, url, html: `<img src="${url}" alt="" draggable="false">` }) }
+  drawPics()
+  if (bad.length) tellPost(`${bad.map(f => f.name).join(', ')} can't be used. Pictures must be PNG, JPG or WebP, up to 10 MB each.`, true)
 }
+function drawPics() {
+  const { pics, id, p } = draft, n = pics.length, over = n > MOST
+  $('post-pics').innerHTML = pics.map((x, i) => `<li data-id="${x.id}" draggable="true"><span class="chip">${x.html}</span><i class="nth">${i + 1}</i>${i || n < 2 ? '' : '<i class="kind">Cover</i>'}<div><button type="button" data-by="-1" aria-label="Move picture ${i + 1} earlier" ${i ? '' : 'disabled'}>←</button><button type="button" data-by="1" aria-label="Move picture ${i + 1} later" ${i < n - 1 ? '' : 'disabled'}>→</button><button type="button" class="danger" data-drop aria-label="Take out picture ${i + 1}">✕</button></div></li>`).join('')
+  $('post-count').textContent = over ? `One post can hold ${MOST} pictures. Take out ${n - MOST}${id ? '.' : ', or post them separately.'}` : n > 1 ? `A carousel of ${n} pictures. Visitors swipe through them in this order.` : n ? 'One picture. Add more to make it a carousel.' : 'Choose at least one picture.'
+  $('post-count').className = over ? 'warn' : 'hint'
+  $('post-add').textContent = n ? 'Add more pictures' : 'Choose pictures'
+  $('post-go').textContent = id ? 'Save' : n > 1 ? `Post as one carousel` : 'Post'
+  $('post-go').disabled = !p && (!n || over)
+  $('post-split').hidden = !!id || n < 2
+  $('post-split').textContent = `Post as ${n} separate posts`
+}
+/** Closes the window, asking first if something in it would be lost. */
+async function leavePost(ask = true) {
+  if (!draft || draft.busy) return
+  if (ask && changed() && !await sure(draft.id ? 'Close without saving your changes?' : 'Close without posting?', 'Close')) return
+  for (const p of draft.pics) if (p.url) URL.revokeObjectURL(p.url)
+  draft = null
+  $('post').close()
+}
+async function savePost() {
+  if (draft.busy || $('post-go').disabled) return
+  if (sending) return tellPost('Wait for the last images to finish.', true)
+  const d = draft, go = $('post-go'), fresh = d.pics.filter(p => p.file), caption = $('post-caption').value, likes = $('post-likes').value, place = Math.min(Math.max(1, +$('post-place').value || d.n), state.lists.feed.length)
+  const verb = d.id ? 'Saving' : 'Posting'
+  d.busy = sending = true
+  $('post-body').inert = true
+  tellPost('')
+  go.textContent = verb
+  try {
+    const files = new Map()
+    if (fresh.length) {
+      const { tickets } = await steady('POST', '/uploads', { count: fresh.length })
+      await each(fresh.keys(), async i => {
+        const { file, id } = fresh[i]
+        try { files.set(id, { key: tickets[i].key, format: await toCloud(file, tickets[i]) }) } catch (e) { throw new Error(`${file.name} ${e.message}`) }
+        go.textContent = files.size < fresh.length ? `${verb} ${files.size} of ${fresh.length}` : 'Almost done'
+      })
+    }
+    const keys = d.pics.map(p => files.get(p.id)?.key ?? p.id)
+    if (!d.id) await steady('POST', '/posts', { files: d.pics.map(p => files.get(p.id)), caption })
+    else {
+      if (d.own && keys.join() !== [d.own, ...d.own.more].map(i => i.key).join()) await steady('PUT', `/posts/${d.own.id}/pictures`, { keys, files: [...files.values()] })
+      await api('PATCH', d.p ? `/products/${d.p.id}` : `/posts/${d.own.id}`, d.p ? { feed_caption: caption, feed_likes: likes, feed_cover: $('post-cover').value } : { caption, likes })
+      if (place !== d.n) { const ids = state.lists.feed.filter(x => x !== d.id); ids.splice(place - 1, 0, d.id); await api('PUT', '/order/feed', { ids }) }
+    }
+    await api('GET', '/state').catch(() => {})
+    d.busy = false
+    leavePost(false)
+    say(d.id ? 'Saved' : keys.length > 1 ? `Posted a carousel of ${keys.length} pictures` : 'Posted')
+    stay(async () => { postList(); productList(); bookList() })
+  } catch (e) { tellPost(`${e.message} Nothing was lost, so you can press the button again.`, true) }
+  d.busy = sending = false
+  $('post-body').inert = false
+  if (draft) drawPics()
+}
+$('post-form').onsubmit = e => { e.preventDefault(); savePost() }
+$('post-cancel').onclick = () => leavePost()
+// The browser can close it by itself too. By the time it says so, another post may already be open.
+$('post').onclose = () => { if (!$('post').open) draft = null }
+$('post').oncancel = e => { if (e.target !== $('post')) return; e.preventDefault(); leavePost() }
+$('post-split').onclick = async () => {
+  if (sending) return tellPost('Wait for the last images to finish.', true)
+  const files = draft.pics.map(p => p.file), caption = $('post-caption').value
+  leavePost(false)
+  await send(files, 'posts', caption)
+}
+$('post-remove').onclick = async () => {
+  const { own, p } = draft
+  if (own && !await sure(`Delete this post${own.more.length ? ` and its ${own.more.length + 1} pictures` : ''}? This can't be undone.`)) return
+  leavePost(false)
+  if (own) await run(() => api('DELETE', `/posts/${own.id}`), 'Deleted')
+  else await run(() => api('PATCH', `/products/${p.id}`, { in_feed: false }), 'Taken out of the feed')
+  stay(async () => { postList(); productList(); bookList() })
+}
+$('post-face').onclick = async e => { if (!e.target.closest('#post-goto')) return; const { id } = draft.p; await leavePost(); if (!draft) openItem(id) }
+$('more-pics').onchange = e => { tellPost(''); addPics(e.target.files); e.target.value = '' }
+const movePic = (id, to) => { const from = draft.pics.findIndex(p => p.id === id), [x] = draft.pics.splice(from, 1); draft.pics.splice(to, 0, x); drawPics() }
+$('post-pics').onclick = e => {
+  const li = e.target.closest('[data-id]'), by = e.target.closest('[data-by]')?.dataset.by, i = draft.pics.findIndex(p => p.id === li?.dataset.id)
+  if (by) {
+    movePic(li.dataset.id, i + +by)
+    const now = $('post-pics').children[i + +by], same = now.querySelector(`[data-by="${by}"]`)
+    ;(same.disabled ? now.querySelector('[data-by]:enabled') : same).focus()
+  } else if (e.target.closest('[data-drop]')) {
+    const [x] = draft.pics.splice(i, 1)
+    if (x.url) URL.revokeObjectURL(x.url)
+    drawPics()
+    ;($('post-pics').children[Math.min(i, draft.pics.length - 1)]?.querySelector('[data-drop]') ?? $('more-pics')).focus()
+  }
+}
+dragOrder($('post-pics'), 'li[data-id]', (id, before) => { const ids = moved(draft.pics.map(p => p.id), id, before); movePic(id, ids.indexOf(id)) })
 dragOrder($('post-list'), 'li[data-id]', (id, before) => feedOrder(moved(state.lists.feed, id, before)))
 adding('feed-rest', 'in_feed', postList)
 
@@ -414,24 +630,16 @@ function bookList() {
   if (!state.lists) return
   const all = chapters()
   let n = 0
-  $('book-list').innerHTML = (all.length ? '<p class="hint">Styles are numbered in this order. Drag one, or type its place in the chapter. Small ones share two pages, and need at least three in a row.</p>' : '<p class="hint">Nothing in the lookbook yet.</p>') + all.map(([name, styles], c) => `<section class="chapter" data-chapter="${c}"><div class="row"><h2>${esc(name || 'Others')}</h2>${all.length > 1 ? `<button data-chapter-move="-1" ${c ? '' : 'disabled'}>Move chapter earlier</button><button data-chapter-move="1" ${c < all.length - 1 ? '' : 'disabled'}>Move chapter later</button>` : ''}</div>
-<ul class="shots">${styles.map(({ p, first }, i) => `<li data-id="${p.id}"><span class="chip" draggable="true" title="Drag to move">${image(first.i)}</span><b>No. ${++n}. ${esc(p.name)}</b>${mover(i + 1, styles.length)}
-<label>Size<select data-size>${Object.entries(SIZE).map(([k, v]) => `<option value="${k}" ${k === p.book_size ? 'selected' : ''}>${v}</option>`).join('')}</select></label><button data-edit>Name and models</button><button class="danger" data-remove>Take out</button></li>`).join('')}</ul></section>`).join('')
-  rest('book-rest', 'book', 'lookbook')
+  $('book-list').innerHTML = (all.length ? '<p class="hint">Visitors turn the pages in this order. Press a style to change it, or drag it to move it.</p>' : '<p class="hint">Nothing in the lookbook yet.</p>') + all.map(([name, styles], c) => `<section class="chapter" data-chapter="${c}"><div class="row"><h2>${esc(name || 'Others')}</h2>${all.length > 1 ? `<button data-chapter-move="-1" ${c ? '' : 'disabled'}>Move chapter up</button><button data-chapter-move="1" ${c < all.length - 1 ? '' : 'disabled'}>Move chapter down</button>` : ''}</div>
+<ul class="cards">${styles.map(({ p, first }) => card({ id: p.id, face: image(first.i), n: ++n, badge: { one: 'Large', four: 'Small' }[p.book_size], line: p.name, label: `Change style ${n}, ${p.name}` })).join('')}</ul></section>`).join('')
 }
 const bookOrder = ids => stay(async () => { await run(() => api('PUT', '/order/book', { ids: ids.map(id => `product-${id}`) })); bookList() })
 /** The whole order again, after one chapter has been changed. */
 const withChapter = change => { const all = chapters().map(([, s]) => s.map(x => x.p.id)); change(all); return bookOrder(all.flat()) }
-$('book-list').onchange = e => {
-  const id = +e.target.closest('[data-id]').dataset.id, t = e.target
-  if (t.matches('[data-size]')) run(() => api('PATCH', `/products/${id}`, { book_size: t.value }))
-  else if (t.matches('[data-spot]')) withChapter(all => { const c = all.find(x => x.includes(id)); c.splice(c.indexOf(id), 1); c.splice(Math.max(0, (+t.value || 1) - 1), 0, id) })
-}
-$('book-list').onclick = async e => {
+$('book-list').onclick = e => {
   const id = +e.target.closest('[data-id]')?.dataset.id, by = e.target.closest('[data-chapter-move]')
   if (by) { const c = +by.closest('[data-chapter]').dataset.chapter, d = c + +by.dataset.chapterMove; return withChapter(all => { [all[c], all[d]] = [all[d], all[c]] }) }
-  if (e.target.closest('[data-edit]')) { product = id; openTab('products'); scrollTo(0, 0) }
-  else if (e.target.closest('[data-remove]')) { await run(() => api('PATCH', `/products/${id}`, { in_book: false }), 'Taken out of the lookbook'); stay(async () => { bookList(); productList(); productEditor() }) }
+  if (id) openItem(id)
 }
 dragOrder($('book-list'), 'li[data-id]', (id, before) => withChapter(all => {
   const from = all.find(c => c.includes(+id)), i = before ? from.indexOf(+before) : from.length
@@ -439,8 +647,34 @@ dragOrder($('book-list'), 'li[data-id]', (id, before) => withChapter(all => {
   if (i < 0) return say('A style stays in the chapter of the model wearing it.', true)
   const next = moved(from, +id, +before || undefined); from.splice(0, from.length, ...next)
 }))
-adding('book-rest', 'in_book', bookList)
-$('new-posts').onchange = async e => { await send([...e.target.files].sort(byName), 'posts'); e.target.value = '' }
+dragOrder($('product-list'), 'li[data-id]', (id, before) => stay(async () => { await run(() => api('PUT', '/order/products', { ids: moved(state.products.map(p => p.id), +id, before && +before) })); productList() }))
+
+// Adding to the lookbook: tick products that are already here, or bring a new flat lay.
+let styles = null
+function drawStyles() {
+  const all = shots(), out = state.products.filter(p => !isIn(p, 'book') && wornBy(p, all).length)
+  $('styles-hint').textContent = out.length ? 'Press the ones to add. They go at the end of their chapter.' : 'Every product with a model is already in the lookbook.'
+  $('styles-list').innerHTML = out.map(p => `<li><button type="button" class="card-post" data-style="${p.id}" aria-pressed="${styles.has(p.id)}" aria-label="${esc(p.name)}"><span class="chip">${lazy(image(wornBy(p, all)[0].i))}</span><small><b>${esc(p.name)}</b></small></button></li>`).join('')
+  $('styles-go').textContent = styles.size ? `Add ${count(styles.size, 'style')}` : 'Add styles'
+  $('styles-go').disabled = !styles.size
+}
+$('new-style').onclick = () => { styles = new Set(); $('styles-say').textContent = ''; drawStyles(); $('styles').showModal(); $('styles-title').focus({ preventScroll: true }); $('styles').scrollTop = 0 }
+$('styles-list').onclick = e => { const id = +e.target.closest('[data-style]')?.dataset.style; if (!id) return; styles.delete(id) || styles.add(id); drawStyles(); document.querySelector(`[data-style="${id}"]`).focus({ preventScroll: true }) }
+$('styles-cancel').onclick = () => $('styles').close()
+$('styles-form').onsubmit = async e => {
+  e.preventDefault()
+  if (!styles.size || $('styles-go').disabled) return
+  const n = styles.size
+  $('styles-go').disabled = true
+  try {
+    for (const id of [...styles]) { await api('PATCH', `/products/${id}`, { in_book: true }); styles.delete(id) }
+    $('styles').close()
+    say(`Added ${count(n, 'style')} to the lookbook`)
+  } catch (err) { $('styles-say').textContent = err.message; drawStyles() }
+  shelves()
+}
+$('style-flat').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) { $('styles').close(); newProducts(files, ['book']) } }
+$('new-posts').onchange = e => { if (e.target.files.length) openPost(null, e.target.files); e.target.value = '' }
 // Links made for one brand each.
 const PAGE = { models: 'Models', store: 'Store', feed: 'Feed', lookbook: 'Lookbook' }
 const when = t => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -477,7 +711,7 @@ function openTab(name) {
   if (name === 'clients') { client ??= state.clients[0]?.id ?? null; clientList(); clientEditor() }
   if (name === 'posts') postList()
   if (name === 'book') bookList()
-  if (name === 'products') { product ??= state.products[0]?.id ?? null; productList(); productEditor() }
+  if (name === 'products') productList()
 }
 $('tab-models').onclick = () => openTab('models')
 $('tab-products').onclick = () => openTab('products')
@@ -706,7 +940,7 @@ function target(e) {
   return over?.dataset.kind ?? (m.images.some(i => i.kind === 'pose') ? 'outfit' : 'pose')
 }
 const unmark = () => { for (const el of document.querySelectorAll('.drop.over,.shelf.over,[data-send].over')) el.classList.remove('over') }
-const mark = e => { const kind = target(e); unmark(); if (tab === 'clients') { e.target.closest?.('[data-send]')?.classList.add('over'); return } (tab === 'products' ? $('flat-drop') : tab === 'posts' ? $('post-drop') : kind ? document.querySelector(`.shelf[data-kind=${kind}]`) : $('drop')).classList.add('over') }
+const mark = e => { const kind = target(e); unmark(); if (tab === 'clients') { e.target.closest?.('[data-send]')?.classList.add('over'); return } (tab === 'products' ? $('flat-drop') : tab === 'book' ? $('new-style') : tab === 'posts' ? $('post-drop') : kind ? document.querySelector(`.shelf[data-kind=${kind}]`) : $('drop')).classList.add('over') }
 addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); mark(e) } })
 addEventListener('dragleave', e => { if (!e.relatedTarget) unmark() })
 addEventListener('drop', e => {
@@ -714,11 +948,14 @@ addEventListener('drop', e => {
   unmark()
   if (!e.dataTransfer.files.length) return
   e.preventDefault()
+  if (item && !item.busy) { swapFlat(e.dataTransfer.files[0]); return }
+  if (draft && !draft.p && !draft.busy) { addPics(e.dataTransfer.files); return }
   if ($('app').hidden || document.querySelector('dialog[open]')) return
-  if (tab === 'enquiries' || tab === 'links' || tab === 'book') return
+  if (tab === 'enquiries' || tab === 'links') return
+  if (tab === 'book') { newProducts(e.dataTransfer.files, ['book']); return }
   if (tab === 'clients') { const box = e.target.closest?.('[data-send]'); if (box) sendWork(box.dataset, e.dataTransfer.files); return }
-  if (tab === 'posts') send([...e.dataTransfer.files].sort(byName), 'posts')
-  else if (tab === 'products') send([...e.dataTransfer.files].sort(byName), 'products')
+  if (tab === 'posts') openPost(null, e.dataTransfer.files)
+  else if (tab === 'products') newProducts(e.dataTransfer.files)
   else if (kind) sendTo(current, kind, e.dataTransfer.files)
   else addModels(e.dataTransfer.files)
 })
@@ -805,7 +1042,6 @@ async function start() {
   current ??= state.models[0]?.id ?? null
   $('login').hidden = true
   $('app').hidden = false
-  product ??= state.products[0]?.id ?? null
   render()
 }
 $('login').onsubmit = async e => {

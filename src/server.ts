@@ -91,7 +91,7 @@ const text = (v: unknown, max: number) => String(v ?? '').replace(/\0/g, '').tri
 const visitor = (req: Request, what: string) => createHash('sha256').update(secret + what + (req.ip ?? '')).digest('hex')
 
 // What visitors send: a few details, and pictures of their products that go straight to Cloudinary.
-const MAX_FILES = 6, MAX_SENT = 12
+const MAX_FILES = 6, MAX_SENT = 12, MAX_PICS = 10
 const claimMac = (id: number) => createHmac('sha256', secret).update(`claim ${id}`).digest('hex').slice(0, 32)
 /** Lets a visitor's browser put this many pictures on Cloudinary. */
 async function tickets(v: unknown, most: number) {
@@ -532,9 +532,41 @@ api.delete('/products/:id', async (req, res) => {
   await cloud.sweep()
   res.json(await state())
 })
+/** Prepares a post's new pictures and hands them over in order. All of them arrive or none does, so posting again never doubles anything. */
+async function gather(files: store.File[], use: (pics: Arrived[]) => Promise<unknown>) {
+  const ready: Arrived[] = []
+  try {
+    if (!(await Promise.all(files.map(f => store.expected(f.key)))).every(Boolean)) throw new BadImage('The pictures took too long to arrive. Try again.')
+    await inTurns(files.map((f, n) => [f, n] as const), async ([f, n]) => { ready[n] = await dress(f.key, await cloud.fetchOriginal(f.key, f.format)) })
+    if (!await use(ready)) throw new BadImage('This post changed while it was being saved. Close it and try again.')
+  } catch (e) {
+    // The browser asks twice when an answer gets lost. The other one may have finished.
+    if (files.length && await store.placed(files[0]!.key)) return
+    await Promise.all(files.map(f => store.discard(f.key)))
+    await cloud.sweep()
+    throw e
+  }
+}
 api.post('/posts', async (req, res) => {
-  if (!await store.placed(text(req.body?.key, 40))) await receive(req.body, store.addPost)
+  const b = req.body ?? {}, files = sentFiles(Array.isArray(b.files) ? b.files : [b], MAX_PICS + 1)
+  if (!files.length) throw new BadImage('Choose at least one picture.')
+  if (files.length > MAX_PICS) throw new BadImage(`A post can have up to ${MAX_PICS} pictures.`)
+  if (!await store.placed(files[0]!.key)) await gather(files, pics => store.addPost(pics, text(b.caption, 200)))
   res.json({ ok: true })
+})
+/** The pictures of a post, in order: ones it has, and new ones that were just sent. */
+api.put('/posts/:id/pictures', async (req, res) => {
+  const b = req.body ?? {}, keys = [...new Set(list(b.keys, MAX_PICS + 1).map(k => text(k, 40)))], files = sentFiles(b.files, MAX_PICS)
+  const post = (await store.allPosts()).find(p => p.id === whole(req.params.id))
+  if (!post) throw new BadImage('This post is no longer there.')
+  if (!keys.length) throw new BadImage('A post needs at least one picture.')
+  if (keys.length > MAX_PICS) throw new BadImage(`A post can have up to ${MAX_PICS} pictures.`)
+  const has = new Map<string, store.Pic>([post, ...post.more].map(p => [p.key, p]))
+  const fresh = files.filter(f => !has.has(f.key))
+  if (keys.some(k => !has.has(k) && !fresh.some(f => f.key === k)) || fresh.some(f => !keys.includes(f.key))) throw new BadImage('This post changed while it was being saved. Close it and try again.')
+  await gather(fresh, pics => { for (const p of pics) has.set(p.key, p); return store.setPics(post, keys.map(k => has.get(k)!)) })
+  await cloud.sweep()
+  res.json(await state())
 })
 api.patch('/posts/:id', async (req, res) => {
   const id = whole(req.params.id), b = req.body ?? {}

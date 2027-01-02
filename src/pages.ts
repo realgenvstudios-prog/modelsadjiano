@@ -108,7 +108,7 @@ export function shop(open: Site['products'][number] | null, { models, products, 
 
 /** The example social feed: pictures added for it, then a post for each store product. Null if there is no such post. */
 export function feed(open: string | null, { models, products: sold, feed: products = sold, posts, settings: s, words, order = [] }: Site, base: string, assets: Assets) {
-  const photos = posts.map(({ id, ...p }) => ({ ...p, id: `photo-${id}`, from: MEDIA }))
+  const photos = posts.map(({ id, more, ...p }) => ({ ...p, id: `photo-${id}`, from: MEDIA, more: more.map(m => ({ ...m, from: MEDIA })) }))
   const link = (p: Goods[number]) => `/${sold.some(x => x.id === p.id) ? 'store' : 'feed'}/${p.slug}`
   if (!photos.length && !products.length) return null
   if (open && !photos.some(p => p.id === open) && !products.some(p => p.slug === open)) return null

@@ -6,7 +6,7 @@ import { Flat, Person, Sign, useBrand } from './Store'
 import { lean, Tell, useTell } from './tell'
 import { picture, type FeedData, type Photo, type Product, type Words, type Worn } from './types'
 
-type Slide = { kind: 'full' | 'close'; w: Worn } | { kind: 'group'; people: Worn[] } | { kind: 'flat'; p: Product } | { kind: 'photo'; photo: Photo }
+type Slide = { kind: 'full' | 'close'; w: Worn } | { kind: 'group'; people: Worn[] } | { kind: 'flat'; p: Product } | { kind: 'photo'; photo: Photo | Photo['more'][number] }
 type Post = { id: string; caption: string; slides: Slide[]; people: Worn['model'][]; product?: Product; groups: string[]; likes: number }
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
@@ -22,7 +22,7 @@ export const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, 
 function posts({ photos, products, order }: FeedData): Post[] {
   const covers = ['close', 'full', 'group', 'flat', 'close', 'full'] as const
   const all = [
-    ...photos.map((photo): Post => ({ id: photo.id, caption: photo.caption, slides: [{ kind: 'photo', photo }], people: [], groups: [], likes: photo.likes ?? example(photo.id) })),
+    ...photos.map((photo): Post => ({ id: photo.id, caption: photo.caption, slides: [photo, ...photo.more].map((photo): Slide => ({ kind: 'photo', photo })), people: [], groups: [], likes: photo.likes ?? example(photo.id) })),
     ...products.map((p, i): Post => {
       const each = p.worn.filter((w, n) => p.worn.findIndex(x => x.model.slug === w.model.slug) === n), turn = i % each.length
       const people = [...each.slice(turn), ...each.slice(0, turn)], first = people[0]!, line = people.slice(0, 3)
